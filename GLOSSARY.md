@@ -119,8 +119,20 @@ Where Runs wait for room on the host before they start or resume.
 _Avoid_: Backlog, Environment queue
 
 **Environment**:
-A long-lived, named deployment target, such as qa or uat, that Runs request in turn through its queue.
-_Avoid_: Cluster, preview, Workspace
+A long-lived, named deployment target, such as qa or uat, defined by an admin and run by one-loop itself. It runs one deployed version at a time and is held by at most one Run, which other Runs wait for in its queue.
+_Avoid_: Cluster, deployment cluster, preview, Workspace
+
+**Deploy request**:
+A Run's request to deploy its work to an Environment. It waits in that Environment's queue until it is served.
+_Avoid_: Deployment, deploy job, slot request
+
+**Lease**:
+A Run's hold on an Environment, from the moment its deploy goes live until the steps that asked for it finish, fail, or are cancelled, or the hold runs out of time.
+_Avoid_: Lock, slot, reservation
+
+**Baseline**:
+The version an Environment returns to whenever no Run holds it, set by an admin, such as the main branch.
+_Avoid_: Default deploy, golden state
 
 ### People
 

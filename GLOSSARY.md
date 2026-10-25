@@ -7,8 +7,28 @@ A self-hosted platform where a company's members raise work against its reposito
 ### Work
 
 **Loop**:
-A reusable definition of a job: its steps, the proof each step must show, and its stop rules. Built without code.
-_Avoid_: Workflow, pipeline (a pipeline is one kind of Loop), job
+A reusable definition of a job: its inputs, its steps, the proof each step must show, and its stop rules. Built without code. Its steps run in a straight line; a step, or a run of steps next to each other, may repeat in passes until its Proof is met. Loops that ship with one-loop are Starter Loops, but they are still Loops.
+_Avoid_: Template, Loop template, workflow, job, pipeline (Loops have no kinds; "pipeline" and "until done" only describe whether a Loop has repeating steps)
+
+**Pass**:
+One go through a repeating step or run of steps. The feedback from a failed Proof goes into the next pass.
+_Avoid_: Iteration, attempt
+
+**Step**:
+One unit of a Loop's work, carried out as one Harness session, that must show its Proof before the Run moves on.
+_Avoid_: Task, stage, job
+
+**Judge**:
+A separate agent that checks a step's output against stated criteria. A Judge is never a step's only Proof: a deterministic check always comes before it.
+_Avoid_: Reviewer, evaluator
+
+**Gated action**:
+An action one-loop carries out itself on a Run's behalf, such as pushing, opening a pull request, deploying to an Environment, posting a reply, or handing off to another Loop, and which can require a Member's yes first.
+_Avoid_: Side effect, privileged tool
+
+**Stop rule**:
+A limit on a Run's passes, cost, running time, or failed Proofs. Hitting it stops or pauses the Run.
+_Avoid_: Guard, quota
 
 **Run**:
 One execution of a Loop, started by a Member's request or a trigger.
@@ -19,7 +39,7 @@ To start a Run of an existing Loop by describing what is needed.
 _Avoid_: Create a loop (that means building a Loop definition)
 
 **Proof**:
-The evidence a Loop step must show before the Run may move to the next step.
+The evidence a Loop step must show before the Run may move to the next step: a command that passes, output that matches its schema, a Member's approval, or a Judge's verdict.
 _Avoid_: Check, validation
 
 **Trigger**:

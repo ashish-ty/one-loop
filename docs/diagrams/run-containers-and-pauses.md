@@ -129,9 +129,7 @@ stateDiagram-v2
   direction LR
   state Live {
     direction LR
-    [*] --> WaitingForBrief: webhook Run, Loop requires Grilling
     [*] --> Queued: raised
-    WaitingForBrief --> Queued: Owner approves the Brief
     Queued --> Starting: admitted (reservation fits)
     Starting --> Running: start steps pass (Setup repair if needed)
     Running --> Paused: inbox / environment / pause-all
@@ -143,7 +141,6 @@ stateDiagram-v2
   Starting --> Failed: setup
   Running --> Failed: proof, stop-rule, error
   Paused --> Failed: Give up, or 7 days unanswered (expired)
-  WaitingForBrief --> Failed: 7 days (expired)
   Done --> [*]
   Failed --> [*]
   Cancelled --> [*]
@@ -171,13 +168,11 @@ flowchart TD
     B["ask_member / ACP elicitation"]
     C["Cost Stop rule hit"]
     D["Passes, failed-Proof or<br/>running-time Stop rule hit"]
-    E["Webhook Run, Loop requires Grilling"]
   end
   A --> IA["Approve<br/>one line per output / Proposal"]
   B --> IB["Answer"]
   C --> IC["Raise budget"]
   D --> ID["Stop rule hit"]
-  E --> IE["Finish Grilling"]
 
   IA -->|all approved| Q(["Queued → resume"])
   IA -->|any line rejected| RJ["Counts as a failed Proof<br/>note = feedback, Proposals dropped"] --> Q
@@ -185,7 +180,6 @@ flowchart TD
   IC -->|budget raised| Q
   ID -->|Continue: same allowance once more| Q
   ID -->|Give up, or hit a second time| F(["Failed: stop-rule"])
-  IE -->|Brief approved| Q
   XX["Any item unanswered for 7 days<br/>FYI warning on day 6"] --> X(["Failed: expired"])
 ```
 

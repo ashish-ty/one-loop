@@ -31,7 +31,7 @@ A Harness's request, made during a step, for a Gated action. one-loop carries it
 _Avoid_: Safe output, intent, action request
 
 **Stop rule**:
-A limit on a Run's passes, cost, running time, or failed Proofs. Hitting it stops or pauses the Run.
+A limit on a Run's passes, cost, running time, or failed Proofs. Hitting it pauses the Run until its Owner grants more or gives up.
 _Avoid_: Guard, quota
 
 **Run**:
@@ -50,9 +50,13 @@ _Avoid_: Check, validation
 Something outside a Member's hand that starts a Run, such as a call to an inbound webhook.
 _Avoid_: Event, hook
 
+**Owner**:
+The Member who raised a Run, and the only person who answers for it: its Inbox items are theirs alone.
+_Avoid_: Approver, assignee, requester
+
 **Inbox**:
-The list of everything a paused Run is waiting on a person for: an approval, an answer, a bigger budget, or a resume.
-_Avoid_: Queue, notifications
+A Member's list of items from the Runs they own: what a paused Run needs from them (an approval, an answer, a bigger budget, a decision on a Stop rule, or a Grilling to finish), and what happened to their Runs.
+_Avoid_: Queue, notifications, activity feed
 
 ### Planning
 

@@ -50,6 +50,10 @@ _Avoid_: Loop (for an execution), job, instance
 To start a Run of an existing Loop by describing what is needed.
 _Avoid_: Create a loop (that means building a Loop definition)
 
+**Steering note**:
+A message from a Run's Owner that changes its direction mid-Run. It reaches the Harness exactly as written, at the Run's next turn, or at once if the Owner interrupts the current turn. It never answers an Inbox item.
+_Avoid_: Steer message, instruction, comment
+
 **Proof**:
 The evidence a Loop step must show before the Run may move to the next step: a command that passes, output that matches its schema, a Member's approval, or a Judge's verdict.
 _Avoid_: Check, validation
@@ -69,8 +73,12 @@ _Avoid_: Queue, notifications, activity feed
 ### Planning
 
 **Grilling**:
-An interview in which an agent questions a Member until their request or Loop design is sharp enough to act on. Grilling a request ends in a Brief; grilling a Loop design ends in a draft Loop.
-_Avoid_: Clarification, Q&A
+An interview in which an agent questions a Member until their request or Loop design is sharp enough to act on. Grilling a request ends in one or more Briefs or a proposed Map; grilling a Loop design ends in a draft Loop; grilling a Ticket ends in its resolution. The agent that grills is the one behind chat: it plans and raises, but never does the work itself.
+_Avoid_: Clarification, Q&A, lead agent, Engineer (there is no separate chat agent; it is Grilling)
+
+**Conversation**:
+One Member's saved Grilling chat: what was said, the Briefs it produced, and the Runs and Map it raised. It can be reopened to continue, and old idle ones are deleted, though never while a Run or Map they raised is still open.
+_Avoid_: Chat session, thread, task
 
 **Brief**:
 The sharpened form of a request that a Run is raised from: the request restated, the Loop's inputs filled in, and the decisions and assumptions made along the way. A Member approves it before the Run starts.

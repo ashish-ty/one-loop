@@ -53,12 +53,24 @@ _Avoid_: Queue, notifications
 ### Planning
 
 **Grilling**:
-An interview in which an agent questions a person until their request or Loop design is sharp enough to act on.
+An interview in which an agent questions a Member until their request or Loop design is sharp enough to act on. Grilling a request ends in a Brief; grilling a Loop design ends in a draft Loop.
 _Avoid_: Clarification, Q&A
 
+**Brief**:
+The sharpened form of a request that a Run is raised from: the request restated, the Loop's inputs filled in, and the decisions and assumptions made along the way. A Member approves it before the Run starts.
+_Avoid_: Spec, sharpened request, prompt
+
 **Map**:
-A set of decision tickets that charts a request too big for one Run, resolved one ticket at a time.
+A set of tickets that charts a request too big or too unclear for one Run toward its Destination, worked one ticket at a time. It ends in Briefs.
 _Avoid_: Plan, roadmap, epic
+
+**Destination**:
+What reaching the end of a Map looks like. It fixes what the Map covers.
+_Avoid_: Goal, outcome
+
+**Ticket**:
+One question on a Map, claimed by one Member and resolved by Grilling, a research Run, or a manual task.
+_Avoid_: Issue, task (a Task is one kind of Ticket)
 
 ### Execution
 

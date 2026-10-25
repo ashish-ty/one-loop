@@ -87,8 +87,36 @@ The piece of one-loop that lets it drive one specific Harness through a common c
 _Avoid_: Plugin, driver, connector
 
 **Workspace**:
-A reusable setup for Runs: which repositories to check out, how to prepare them, and how much CPU and memory to give.
+A reusable setup for Runs: which repositories to check out, how to prepare them, which Services run beside them, and how much CPU, memory, and disk to give.
 _Avoid_: Sandbox, environment
+
+**Snapshot**:
+A Workspace's prepared starting point, with its repositories checked out and its setup steps already run, that every Run of that Workspace starts from.
+_Avoid_: Image, template, cache
+
+**Setup steps**:
+The commands that prepare a Workspace's Snapshot, run once per build rather than once per Run.
+_Avoid_: Install script, provisioning
+
+**Start steps**:
+The short commands every Run runs after checking out its branch, to bring its Snapshot up to date.
+_Avoid_: Init script, hooks
+
+**Setup repair**:
+A single agent turn, before a Run's first step, that tries to fix failed start steps. Its Proof is that the start steps pass.
+_Avoid_: Bootstrap step, fix-up step
+
+**Service**:
+A supporting program, such as a database, that a Workspace runs beside each of its Runs and only for that Run.
+_Avoid_: Sidecar, dependency, Environment
+
+**Preview**:
+A Member's login-protected view of an app that a running Run is serving.
+_Avoid_: Environment, deploy
+
+**Run queue**:
+Where Runs wait for room on the host before they start or resume.
+_Avoid_: Backlog, Environment queue
 
 **Environment**:
 A long-lived, named deployment target, such as qa or uat, that Runs request in turn through its queue.

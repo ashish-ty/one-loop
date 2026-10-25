@@ -15,7 +15,7 @@ One go through a repeating step or run of steps. The feedback from a failed Proo
 _Avoid_: Iteration, attempt
 
 **Step**:
-One unit of a Loop's work, carried out as one Harness session, that must show its Proof before the Run moves on.
+One unit of a Loop's work, carried out as one prompt turn to a Harness, that must show its Proof before the Run moves on. The steps of a repeating run share one Harness session across all their Passes; any other step gets a session of its own.
 _Avoid_: Task, stage, job
 
 **Judge**:
@@ -25,6 +25,10 @@ _Avoid_: Reviewer, evaluator
 **Gated action**:
 An action one-loop carries out itself on a Run's behalf, such as pushing, opening a pull request, deploying to an Environment, posting a reply, or handing off to another Loop, and which can require a Member's yes first.
 _Avoid_: Side effect, privileged tool
+
+**Proposal**:
+A Harness's request, made during a step, for a Gated action. one-loop carries it out only after the step's Proof passes, and drops it if the step fails or is cancelled.
+_Avoid_: Safe output, intent, action request
 
 **Stop rule**:
 A limit on a Run's passes, cost, running time, or failed Proofs. Hitting it stops or pauses the Run.

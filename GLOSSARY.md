@@ -10,6 +10,14 @@ A self-hosted platform where a company's members raise work against its reposito
 A reusable definition of a job: its inputs, its steps, the proof each step must show, and its stop rules. Built without code. Its steps run in a straight line; a step, or a run of steps next to each other, may repeat in passes until its Proof is met. Loops that ship with one-loop are Starter Loops, but they are still Loops.
 _Avoid_: Template, Loop template, workflow, job, pipeline (Loops have no kinds; "pipeline" and "until done" only describe whether a Loop has repeating steps)
 
+**Catalog**:
+The Loops a Builder has published for every Member to raise.
+_Avoid_: Library, marketplace
+
+**Personal Loop**:
+A Loop saved by one Member that only they can see and raise, until a Builder publishes it to the Catalog. It can never be on an Environment's allow list.
+_Avoid_: Draft (a draft is not saved and cannot be raised), private Loop
+
 **Pass**:
 One go through a repeating step or run of steps. The feedback from a failed Proof goes into the next pass.
 _Avoid_: Iteration, attempt
@@ -149,5 +157,21 @@ A person who can log in to an Instance, such as a developer, DevOps engineer, or
 _Avoid_: User (too generic), account
 
 **Role**:
-A named set of permissions that decides what a Member may build, raise, or approve.
-_Avoid_: Group, permission level
+One of three fixed sets of permissions, Admin, Builder, or Contributor, that decides what a Member may build, raise, or administer. Each Member holds exactly one, and each Role includes everything the ones below it may do.
+_Avoid_: Group, permission level, approver (answering a Run's Inbox items belongs to its Owner, not to a Role)
+
+**Contributor**:
+The Role that may raise Runs, use Grilling and Maps, and keep Personal Loops.
+_Avoid_: Member (that is any person who can log in), user, raiser
+
+**Builder**:
+The Role that, on top of a Contributor's permissions, looks after the catalog and the Workspaces.
+_Avoid_: Author, maintainer
+
+**Admin**:
+The Role that, on top of a Builder's permissions, runs the Instance: its Members, Repositories, Environments, and Harness credentials. An Admin may cancel any Run but never answers for one.
+_Avoid_: Owner (that is whoever raised a Run), superuser
+
+**Invite**:
+An Admin's grant that lets one person log in with their git-host account, with the Role they will hold. No one logs in without one.
+_Avoid_: Sign-up, registration

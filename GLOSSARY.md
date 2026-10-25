@@ -43,7 +43,7 @@ A limit on a Run's passes, cost, running time, or failed Proofs. Hitting it paus
 _Avoid_: Guard, quota
 
 **Run**:
-One execution of a Loop, started by a Member's request or a trigger.
+One execution of a Loop, started when a Member raises it.
 _Avoid_: Loop (for an execution), job, instance
 
 **Raise**:
@@ -58,16 +58,12 @@ _Avoid_: Steer message, instruction, comment
 The evidence a Loop step must show before the Run may move to the next step: a command that passes, output that matches its schema, a Member's approval, or a Judge's verdict.
 _Avoid_: Check, validation
 
-**Trigger**:
-Something outside a Member's hand that starts a Run, such as a call to an inbound webhook.
-_Avoid_: Event, hook
-
 **Owner**:
 The Member who raised a Run, and the only person who answers for it: its Inbox items are theirs alone.
 _Avoid_: Approver, assignee, requester
 
 **Inbox**:
-A Member's list of items from the Runs they own: what a paused Run needs from them (an approval, an answer, a bigger budget, a decision on a Stop rule, or a Grilling to finish), and what happened to their Runs.
+A Member's list of items from the Runs they own: what a paused Run needs from them (an approval, an answer, a bigger budget, or a decision on a Stop rule), and what happened to their Runs.
 _Avoid_: Queue, notifications, activity feed
 
 ### Planning
@@ -138,6 +134,18 @@ _Avoid_: Environment, deploy
 Where Runs wait for room on the host before they start or resume.
 _Avoid_: Backlog, Environment queue
 
+**Harness credential**:
+The model-provider key or endpoint an Admin sets for the whole Instance, which a Harness uses only through one-loop and never holds itself.
+_Avoid_: API key (too generic), agent credential, login
+
+**Setup secret**:
+A Workspace secret that only setup steps, start steps, and Services may use, never the Harness or the commands it runs.
+_Avoid_: Build secret, private secret
+
+**Run secret**:
+A Workspace secret that the commands a Harness runs may also use, so the agent can see it.
+_Avoid_: Agent secret, env var
+
 **Environment**:
 A long-lived, named deployment target, such as qa or uat, defined by an admin and run by one-loop itself. It runs one deployed version at a time and is held by at most one Run, which other Runs wait for in its queue.
 _Avoid_: Cluster, deployment cluster, preview, Workspace
@@ -149,6 +157,10 @@ _Avoid_: Deployment, deploy job, slot request
 **Lease**:
 A Run's hold on an Environment, from the moment its deploy goes live until the steps that asked for it finish, fail, or are cancelled, or the hold runs out of time.
 _Avoid_: Lock, slot, reservation
+
+**Environment secret**:
+A value an Admin gives an Environment's deployed stack, which no Run or Harness ever receives, though the code deployed there can read it.
+_Avoid_: Deploy secret, compose env
 
 **Baseline**:
 The version an Environment returns to whenever no Run holds it, set by an admin, such as the main branch.

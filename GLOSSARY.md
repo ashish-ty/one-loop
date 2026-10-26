@@ -18,6 +18,10 @@ _Avoid_: Library, marketplace
 A Loop saved by one Member that only they can see and raise, until a Builder publishes it to the Catalog. It can never be on an Environment's allow list.
 _Avoid_: Draft (a draft is not saved and cannot be raised), private Loop
 
+**Catalog request**:
+A Member's ask that a Builder publish their Personal Loop to the Catalog, so it can do what only Catalog Loops may, such as deploy to an Environment. Any Builder may publish it, with edits, or turn it down with a note; unanswered, it lapses.
+_Avoid_: Promotion request, review, approval (approvals belong to Runs)
+
 **Pass**:
 One go through a repeating step or run of steps. The feedback from a failed Proof goes into the next pass.
 _Avoid_: Iteration, attempt
@@ -63,7 +67,7 @@ The Member who raised a Run, and the only person who answers for it: its Inbox i
 _Avoid_: Approver, assignee, requester
 
 **Inbox**:
-A Member's list of items from the Runs they own: what a paused Run needs from them (an approval, an answer, a bigger budget, or a decision on a Stop rule), and what happened to their Runs.
+A Member's list of items that need them: what a paused Run they own needs (an approval, an answer, a bigger budget, or a decision on a Stop rule), what happened to their Runs, and, for Builders, Catalog requests waiting on a decision.
 _Avoid_: Queue, notifications, activity feed
 
 ### Planning
@@ -74,7 +78,7 @@ _Avoid_: Clarification, Q&A, lead agent, Engineer (there is no separate chat age
 
 **Conversation**:
 One Member's saved Grilling chat: what was said, the Briefs it produced, and the Runs and Map it raised. It can be reopened to continue, and old idle ones are deleted, though never while a Run or Map they raised is still open.
-_Avoid_: Chat session, thread, task
+_Avoid_: Chat session, thread, task, Draft (an unfinished Conversation is still a Conversation)
 
 **Brief**:
 The sharpened form of a request that a Run is raised from: the request restated, the Loop's inputs filled in, and the decisions and assumptions made along the way. A Member approves it before the Run starts.

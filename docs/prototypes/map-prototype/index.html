@@ -1,0 +1,89 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway. Answers: "How should charting and working a Map look in the UI?"
+  Three structurally different layouts of one Map page, switchable via ?variant=A|B|C
+  (or ← → keys / the floating bar). All three render the same in-memory Map, so switching
+  mid-Ticket shows the same moment in each. Nothing persists; reload starts over.
+  Charting itself (the Proposed Map step of the Raise wizard) was settled in the Raise wizard ticket;
+  this shows the Map page that "Create Map" lands on, worked to its end.
+  Run it: open docs/prototypes/map-prototype/index.html
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>one-loop prototype: Maps</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #fff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
+    --accent: #3d5afe; --accent-soft: #e8ecff; --ok: #1b8a4c; --ok-soft: #e3f4ea;
+    --warn: #b26a00; --warn-soft: #fff1d6; --bad: #c62828; --bad-soft: #fde7e7;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  a { color: var(--accent); cursor: pointer; text-decoration: none; } a:hover { text-decoration: underline; }
+  button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 5px 10px; }
+  button:hover { border-color: #bbb; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.good { background: var(--ok); color: #fff; border-color: var(--ok); }
+  button.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+  button:disabled { opacity: .45; cursor: default; }
+  input, textarea { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%; background: #fff; color: var(--ink); }
+  .muted { color: var(--muted); } .small { font-size: 12px; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 10px 0 3px; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; background: #eee; white-space: nowrap; }
+  .pill.Running, .pill.Queued { background: var(--accent-soft); color: var(--accent); }
+  .pill.Done { background: var(--ok-soft); color: var(--ok); }
+  .pill.Cancelled { background: var(--bad-soft); color: var(--bad); }
+  .badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 99px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; text-align: center; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; white-space: nowrap; }
+  .t-grilling { background: #efe7ff; color: #6a1b9a; } .t-research { background: #e0f2f1; color: #00695c; } .t-task { background: #fff1d6; color: var(--warn); }
+  .avatar { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; vertical-align: middle; }
+  .a-you { background: var(--accent); } .a-priya { background: #c2185b; } .a-sam { background: #00897b; } .a-agent { background: #555; }
+  .box { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-top: 10px; background: #fff; }
+  .box.proposal { border: 2px solid var(--ok); background: #f7fcf9; }
+  .box.brief.discarded { opacity: .5; }
+  .note { padding: 8px 10px; border-radius: 6px; background: #f3f3f0; margin: 8px 0; }
+  .note.ok { background: var(--ok-soft); color: var(--ok); }
+  .chat { display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow: auto; }
+  .chat .m { padding: 6px 10px; border-radius: 8px; background: #f3f3f0; max-width: 90%; }
+  .chat .m.you { background: var(--accent-soft); align-self: flex-end; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .chips button { border-radius: 99px; background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+  .logbox { max-height: 140px; overflow: auto; margin-top: 6px; color: #444; }
+  .check { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0; } .check input { width: auto; margin-top: 3px; }
+  details input { margin: 6px 0; }
+  #app { height: 100%; }
+  .shell { display: grid; grid-template-columns: 64px 1fr; height: 100%; }
+  .nav { background: #1d1d1b; display: flex; flex-direction: column; align-items: center; padding: 12px 0; gap: 4px; }
+  .nav .logo { font-weight: 800; color: #fff; margin-bottom: 10px; }
+  .nav button { width: 52px; background: transparent; border: none; color: #bbb; font-size: 11px; padding: 8px 0; border-radius: 8px; position: relative; }
+  .nav button .big { display: block; font-size: 18px; } .nav button.on { background: #333; color: #fff; }
+  .nav .badge { position: absolute; top: 2px; right: 4px; }
+  .screen { min-width: 0; min-height: 0; overflow: auto; }
+
+  /* Prototype switcher: deliberately not part of any design. */
+  #proto-bar { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 999;
+    display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 99px;
+    background: #111; color: #fff; box-shadow: 0 6px 24px rgba(0,0,0,.35); font-size: 13px; white-space: nowrap; }
+  #proto-bar button { background: #333; color: #fff; border: none; border-radius: 99px; padding: 4px 10px; }
+  #proto-bar button:hover { background: #555; }
+  #proto-bar .sep { width: 1px; height: 18px; background: #444; }
+  #proto-bar .state { font-family: var(--mono); font-size: 11px; color: #9fe; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="proto-bar"></div>
+<script src="data.js"></script>
+<script src="store.js"></script>
+<script src="variant-a.js"></script>
+<script src="variant-b.js"></script>
+<script src="variant-c.js"></script>
+<script src="switcher.js"></script>
+</body>
+</html>

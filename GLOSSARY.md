@@ -14,6 +14,10 @@ _Avoid_: Template, Loop template, workflow, job, pipeline (Loops have no kinds; 
 The Loops a Builder has published for every Member to raise.
 _Avoid_: Library, marketplace
 
+**Starter Loop**:
+A Loop that ships with one-loop and sits in every Catalog. It can be copied but not edited, and it names no Harness or model of its own.
+_Avoid_: Built-in Loop, template, default Loop
+
 **Personal Loop**:
 A Loop saved by one Member that only they can see and raise, until a Builder publishes it to the Catalog. It can never be on an Environment's allow list.
 _Avoid_: Draft (a draft is not saved and cannot be raised), private Loop
@@ -121,6 +125,10 @@ _Avoid_: Install script, provisioning
 **Start steps**:
 The short commands every Run runs after checking out its branch, to bring its Snapshot up to date.
 _Avoid_: Init script, hooks
+
+**Check command**:
+A Workspace's one command that says whether its repositories are healthy, such as running the tests and linters. Loops use it as a step's Proof.
+_Avoid_: Test command, CI, verify script
 
 **Setup repair**:
 A single agent turn, before a Run's first step, that tries to fix failed start steps. Its Proof is that the start steps pass.

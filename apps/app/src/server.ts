@@ -6,6 +6,7 @@ import type { AppDeps } from "./context.js";
 import { useZod } from "./http.js";
 import { harnessRoutes } from "./harness/routes.js";
 import { memberRoutes } from "./members/routes.js";
+import { repositoryRoutes, subscribeRepositoryEvents } from "./repositories/routes.js";
 
 export interface ServerDeps {
   webRoot: string;
@@ -26,7 +27,8 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
   if (deps.api) {
     await app.register(authPlugin, deps.api);
     const api = deps.api;
-    for (const routes of [authRoutes, memberRoutes, harnessRoutes]) {
+    subscribeRepositoryEvents(api);
+    for (const routes of [authRoutes, memberRoutes, harnessRoutes, repositoryRoutes]) {
       await app.register(async (scope) => routes(scope, api));
     }
   }

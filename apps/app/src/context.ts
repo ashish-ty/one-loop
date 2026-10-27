@@ -4,6 +4,8 @@ import type { GitHost, GitProvider } from "@one-loop/git-providers";
 import type { InstallConfig } from "./config.js";
 import type { Cipher } from "./crypto.js";
 import type { DomainEvents } from "./events.js";
+import type { MemberCredentials } from "./members/credentials.js";
+import type { RepoCredentials } from "./repositories/credentials.js";
 import type { SecretsStore } from "./secrets/store.js";
 
 /** Everything the API needs, built once in main.ts (or a test harness). */
@@ -15,6 +17,8 @@ export interface AppDeps {
   providers: Partial<Record<GitHost, GitProvider>>;
   events: DomainEvents;
   secrets: SecretsStore;
+  memberCredentials: MemberCredentials;
+  repoCredentials: RepoCredentials;
 }
 
 export function publicUrl(config: InstallConfig): string {

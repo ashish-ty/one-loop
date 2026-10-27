@@ -5,6 +5,7 @@ import { AdminLayout } from "./pages/admin/AdminLayout.js";
 import { Audit } from "./pages/admin/Audit.js";
 import { Harnesses } from "./pages/admin/Harnesses.js";
 import { Members } from "./pages/admin/Members.js";
+import { Repositories } from "./pages/admin/Repositories.js";
 import { Login } from "./pages/Login.js";
 import { Placeholder } from "./pages/Placeholder.js";
 import { Shell } from "./shell/Shell.js";
@@ -59,7 +60,7 @@ const routeTree = rootRoute.addChildren([
       adminPage("/", () => <Navigate to="/admin/members" />),
       adminPage("/members", Members),
       adminPage("/audit", Audit),
-      adminSoon("/repositories"),
+      adminPage("/repositories", Repositories),
       adminPage("/harnesses", Harnesses),
       adminSoon("/capacity"),
       adminSoon("/runs"),

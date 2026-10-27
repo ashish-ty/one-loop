@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
 import pg from "pg";
-import { acquireLeadership, createDb, runMigrations } from "@one-loop/db";
+import { acquireLeadership, runMigrations } from "@one-loop/db";
 import { createGitHubProvider, createGitLabProvider, type GitHost, type GitProvider } from "@one-loop/git-providers";
 import { loadInstallConfig, type InstallConfig } from "./config.js";
 import { createCipher, loadMasterKey } from "./crypto.js";
-import { DomainEvents } from "./events.js";
+import { createDeps } from "./deps.js";
 import { Orchestrator } from "./orchestrator.js";
-import { SecretsStore } from "./secrets/store.js";
 import { buildServer } from "./server.js";
 
 const readSecret = (path: string) => readFileSync(path, "utf8").trim();
@@ -37,13 +36,12 @@ async function main(): Promise<void> {
   const cipher = createCipher(loadMasterKey(config.masterKeyFile));
   const pool = new pg.Pool({ connectionString: config.databaseUrl });
   await runMigrations(pool);
-  const db = createDb(pool);
 
   const app = await buildServer({
     webRoot: config.webRoot,
     logger: !config.testMode,
     checkDatabase: async () => (await pool.query("select 1")).rowCount === 1,
-    api: { config, pool, db, cipher, providers: buildProviders(config), events: new DomainEvents(), secrets: new SecretsStore(db, cipher) },
+    api: createDeps(config, pool, cipher, buildProviders(config)),
   });
   const orchestrator = new Orchestrator({ acquire: () => acquireLeadership(pool), onLead: () => undefined });
   await orchestrator.start();

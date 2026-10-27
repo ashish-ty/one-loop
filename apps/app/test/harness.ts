@@ -3,15 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
-import { createDb, runMigrations } from "@one-loop/db";
+import { runMigrations } from "@one-loop/db";
 import { startFakeGitHost, type FakeGitHost } from "@one-loop/fake-git-host";
 import { createGitHubProvider, createGitLabProvider } from "@one-loop/git-providers";
 import { startPostgres, type TestPostgres } from "@one-loop/test-support";
 import { parseInstallConfig, type InstallConfig } from "../src/config.js";
 import type { AppDeps } from "../src/context.js";
 import { createCipher } from "../src/crypto.js";
-import { DomainEvents } from "../src/events.js";
-import { SecretsStore } from "../src/secrets/store.js";
+import { createDeps } from "../src/deps.js";
 import { buildServer } from "../src/server.js";
 
 export interface Session {
@@ -63,20 +62,10 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}): Prom
   });
   if (!parsed.ok) throw new Error(parsed.errors.join("; "));
 
-  const database = createDb(pool);
-  const cipher = createCipher(Buffer.alloc(32, 1));
-  const deps: AppDeps = {
-    config: parsed.config,
-    pool,
-    db: database,
-    cipher,
-    secrets: new SecretsStore(database, cipher),
-    events: new DomainEvents(),
-    providers: {
-      github: createGitHubProvider({ ...fake.github.config }),
-      gitlab: createGitLabProvider({ ...fake.gitlab.config }),
-    },
-  };
+  const deps: AppDeps = createDeps(parsed.config, pool, createCipher(Buffer.alloc(32, 1)), {
+    github: createGitHubProvider({ ...fake.github.config }),
+    gitlab: createGitLabProvider({ ...fake.gitlab.config }),
+  });
   const app = await buildServer({ webRoot: web, checkDatabase: async () => true, api: deps });
 
   async function loginRaw(host: "github" | "gitlab", username: string): Promise<LightMyRequestResponse> {

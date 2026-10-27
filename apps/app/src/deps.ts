@@ -14,6 +14,7 @@ import { SnapshotBuilder } from "./workspaces/builder.js";
 import { Gateway } from "./gateway/gateway.js";
 import { DbEventSink } from "./gateway/sink.js";
 import { TokenStore } from "./tokens.js";
+import { ProxyMetrics } from "./proxy/proxy.js";
 
 /** Wires the services every API route shares. One place, for main.ts and the test harness alike. */
 export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher, providers: Partial<Record<GitHost, GitProvider>>): AppDeps {
@@ -34,6 +35,7 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
     jobs: new Jobs(config.databaseUrl),
     tokens,
     gateway: new Gateway(tokens, new DbEventSink(db)),
+    proxyMetrics: new ProxyMetrics(),
   } as AppDeps;
   deps.snapshots = new SnapshotBuilder(deps);
   return deps;

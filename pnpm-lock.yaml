@@ -81,6 +81,9 @@ importers:
       '@one-loop/fake-git-host':
         specifier: workspace:*
         version: link:../../test/fake-git-host
+      '@one-loop/fake-model':
+        specifier: workspace:*
+        version: link:../../test/fake-model
       '@one-loop/launcher':
         specifier: workspace:*
         version: link:../launcher
@@ -269,6 +272,8 @@ importers:
         version: 1.32.1(zod@3.25.76)
 
   test/fake-git-host: {}
+
+  test/fake-model: {}
 
   test/support:
     dependencies:

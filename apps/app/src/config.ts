@@ -50,6 +50,8 @@ const installConfigSchema = z
         clientSecretFile: z.string().min(1),
       })
       .optional(),
+    /** Requests per minute per proxy token. */
+    proxyRatePerMinute: z.number().int().min(1).max(100_000).default(600),
     testMode: z.boolean().default(false),
   })
   .superRefine((c, ctx) => {

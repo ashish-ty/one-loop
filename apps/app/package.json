@@ -34,6 +34,7 @@
     "@one-loop/fake-git-host": "workspace:*",
     "@one-loop/launcher": "workspace:*",
     "@types/ws": "^8.5.13",
-    "@one-loop/runner": "workspace:*"
+    "@one-loop/runner": "workspace:*",
+    "@one-loop/fake-model": "workspace:*"
   }
 }

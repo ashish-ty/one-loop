@@ -7,6 +7,7 @@ import type { Cipher } from "./crypto.js";
 import type { DomainEvents } from "./events.js";
 import type { Gateway } from "./gateway/gateway.js";
 import type { Jobs } from "./jobs.js";
+import type { ProxyMetrics } from "./proxy/proxy.js";
 import type { TokenStore } from "./tokens.js";
 import type { SnapshotBuilder } from "./workspaces/builder.js";
 import type { MemberCredentials } from "./members/credentials.js";
@@ -29,6 +30,7 @@ export interface AppDeps {
   snapshots: SnapshotBuilder;
   tokens: TokenStore;
   gateway: Gateway;
+  proxyMetrics: ProxyMetrics;
 }
 
 export function publicUrl(config: InstallConfig): string {

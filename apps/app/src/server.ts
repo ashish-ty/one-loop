@@ -8,6 +8,7 @@ import { harnessRoutes } from "./harness/routes.js";
 import { memberRoutes } from "./members/routes.js";
 import { repositoryRoutes, subscribeRepositoryEvents } from "./repositories/routes.js";
 import { loopRoutes } from "./loops/routes.js";
+import { proxyRoutes } from "./proxy/proxy.js";
 import { workspaceRoutes } from "./workspaces/routes.js";
 
 export interface ServerDeps {
@@ -30,6 +31,7 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     await app.register(authPlugin, deps.api);
     const api = deps.api;
     subscribeRepositoryEvents(api);
+    await app.register(async (scope) => proxyRoutes(scope, api));
     for (const routes of [authRoutes, memberRoutes, harnessRoutes, repositoryRoutes, workspaceRoutes, loopRoutes]) {
       await app.register(async (scope) => routes(scope, api));
     }
@@ -40,7 +42,7 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
   await app.register(fastifyStatic, { root: deps.webRoot, wildcard: false });
 
   app.setNotFoundHandler((req, reply) => {
-    if (req.url.startsWith("/api/") || req.url.startsWith("/auth/") || req.method !== "GET") {
+    if (req.url.startsWith("/api/") || req.url.startsWith("/auth/") || req.url.startsWith("/proxy/") || req.method !== "GET") {
       return reply.code(404).send({ error: "not_found" });
     }
     return reply.sendFile("index.html");

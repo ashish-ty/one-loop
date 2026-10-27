@@ -1,0 +1,24 @@
+name: Git-host contract (live)
+on:
+  schedule: [{ cron: "17 4 * * *" }]
+  workflow_dispatch:
+
+# CI-only credentials, available to scheduled and manual runs on main, never to PRs or forks.
+jobs:
+  contract:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: live-git-hosts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @one-loop/git-providers... build
+      - run: pnpm --filter @one-loop/git-providers test:live
+        env:
+          LIVE_GITHUB_APP_ID: ${{ secrets.LIVE_GITHUB_APP_ID }}
+          LIVE_GITHUB_APP_SLUG: ${{ secrets.LIVE_GITHUB_APP_SLUG }}
+          LIVE_GITHUB_PRIVATE_KEY: ${{ secrets.LIVE_GITHUB_PRIVATE_KEY }}
+          LIVE_GITLAB_TOKEN: ${{ secrets.LIVE_GITLAB_TOKEN }}

@@ -1,0 +1,49 @@
+# one-loop Instance. Linux host. `docker compose up -d` from this directory.
+# Install config: ./one-loop.yaml (copy one-loop.example.yaml). Secrets: ./secrets/.
+name: one-loop
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: oneloop
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_DB: oneloop
+    ports: ["127.0.0.1:5432:5432"] # loopback only
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./secrets/postgres_password:/run/secrets/postgres_password:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U oneloop"]
+      interval: 5s
+      retries: 20
+
+  app:
+    image: ${ONE_LOOP_REGISTRY:-ghcr.io/ashish-ty/one-loop}/app:${ONE_LOOP_VERSION:-dev}
+    build: { context: .., dockerfile: deploy/Dockerfile.app }
+    restart: unless-stopped
+    network_mode: host # ADR 0017: reaches loopback Preview ports and accepts runners at host-gateway
+    depends_on:
+      postgres: { condition: service_healthy }
+    volumes:
+      - ./one-loop.yaml:/etc/one-loop/one-loop.yaml:ro
+      - ./secrets:/etc/one-loop/secrets:ro
+      - appdata:/var/lib/one-loop
+      - launcher-sock:/var/run/one-loop
+      - ${ONE_LOOP_BACKUP_DIR:-./backups}:/var/backups/one-loop
+
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    network_mode: host
+    env_file: [caddy.env]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+
+volumes:
+  pgdata:
+  appdata:
+  caddydata:
+  launcher-sock:

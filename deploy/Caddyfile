@@ -1,0 +1,13 @@
+{
+	{$CADDY_GLOBAL_OPTIONS}
+}
+
+{$APP_DOMAIN} {
+	{$CADDY_TLS}
+	reverse_proxy {$APP_UPSTREAM:127.0.0.1:8080}
+}
+
+*.{$PREVIEW_DOMAIN} {
+	{$CADDY_TLS}
+	reverse_proxy {$APP_UPSTREAM:127.0.0.1:8080}
+}

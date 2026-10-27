@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+.turbo/
+*.tsbuildinfo
+.DS_Store
+.env
+one-loop.md
+test-results/
+playwright-report/
+deploy/one-loop.yaml
+deploy/secrets/
+deploy/caddy.env

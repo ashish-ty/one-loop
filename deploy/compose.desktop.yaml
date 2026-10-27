@@ -1,0 +1,15 @@
+# Overlay for Docker Desktop (macOS/Windows), where host networking is often off.
+# Not for production: Previews and runner dial-back assume the Linux host network.
+#   docker compose -f compose.yaml -f compose.desktop.yaml up -d
+services:
+  app:
+    network_mode: !reset null
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      ONE_LOOP_LISTEN_HOST: 0.0.0.0
+      ONE_LOOP_DATABASE_HOST: postgres
+  caddy:
+    network_mode: !reset null
+    ports: ["127.0.0.1:8443:443", "127.0.0.1:8081:80"]
+    environment:
+      APP_UPSTREAM: app:8080

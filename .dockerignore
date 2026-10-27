@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/coverage
+.git
+.turbo
+docs
+one-loop.md
+deploy/one-loop.yaml
+deploy/secrets

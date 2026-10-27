@@ -1,0 +1,18 @@
+# one-loop install config. Every field is validated at startup.
+appDomain: one-loop.example.com
+previewDomain: preview.example.net        # a different parent domain (ADR 0018)
+tls: { mode: acme }                       # acme | files | internal | off
+databaseUrl: postgres://oneloop:CHANGE_ME@127.0.0.1:5432/oneloop
+masterKeyFile: /etc/one-loop/secrets/master.key   # 32 random bytes; never backed up
+firstAdmin: { host: github, username: your-github-login }
+portPool: { from: 20000, to: 20999 }
+github:
+  appId: "123456"
+  appSlug: your-one-loop-app
+  clientId: Iv1.xxxxxxxx
+  clientSecretFile: /etc/one-loop/secrets/github-client-secret
+  privateKeyFile: /etc/one-loop/secrets/github-app.pem
+# gitlab:
+#   baseUrl: https://gitlab.example.com
+#   clientId: xxxxxxxx
+#   clientSecretFile: /etc/one-loop/secrets/gitlab-client-secret

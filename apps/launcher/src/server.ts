@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { z, ZodError } from "zod";
 import {
   containerRef,
+  gitOpSchema,
   networkName,
   ownerSchema,
   reconcileSchema,
@@ -94,6 +95,7 @@ export function createLauncherServer(launcher: Launcher, preflight: () => Promis
       const { liveOwners, minAgeSec } = reconcileSchema.parse(b);
       return launcher.reconcile(liveOwners, minAgeSec);
     },
+    "POST /v1/git": (b) => launcher.git(gitOpSchema.parse(b)),
     "GET /v1/preflight": () => preflight(),
     "GET /v1/health": async () => ({ ok: true }),
   };

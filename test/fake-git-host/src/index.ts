@@ -24,7 +24,7 @@ export interface FakeGitHost {
  * A test-only git host: real git over HTTP plus fakes of the GitHub and GitLab
  * APIs one-loop calls. Never part of a production image.
  */
-export async function startFakeGitHost(opts: { port?: number; host?: string; publicUrl?: string } = {}): Promise<FakeGitHost> {
+export async function startFakeGitHost(opts: { port?: number; host?: string; publicUrl?: string; publicHost?: string } = {}): Promise<FakeGitHost> {
   const root = mkdtempSync(join(tmpdir(), "fake-git-host-"));
   // Assigned once the server has a port, before any request can arrive.
   // eslint-disable-next-line prefer-const
@@ -59,8 +59,9 @@ export async function startFakeGitHost(opts: { port?: number; host?: string; pub
   await new Promise<void>((resolve) => server.listen(opts.port ?? 0, opts.host ?? "127.0.0.1", resolve));
   const port = (server.address() as AddressInfo).port;
   const url = opts.publicUrl ?? `http://127.0.0.1:${port}`;
-  github = new FakeGitHub(url, root);
-  gitlab = new FakeGitLab(url, root);
+  const cloneBase = opts.publicHost ? `http://${opts.publicHost}:${port}` : url;
+  github = new FakeGitHub(url, root, cloneBase);
+  gitlab = new FakeGitLab(url, root, cloneBase);
 
   const branches = (host: "github" | "gitlab", fullPath: string) =>
     listBranches(join(host === "github" ? github.gitRoot : gitlab.gitRoot, `${fullPath}.git`));

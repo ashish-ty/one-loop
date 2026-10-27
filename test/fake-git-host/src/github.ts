@@ -42,6 +42,8 @@ export class FakeGitHub {
   constructor(
     private readonly base: string,
     private readonly root: string,
+    /** Where containers reach git (e.g. host.docker.internal); APIs stay on `base`. */
+    private readonly cloneBase: string = base,
   ) {
     const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
     this.privateKeyPem = privateKey.export({ type: "pkcs1", format: "pem" }).toString();
@@ -187,7 +189,7 @@ export class FakeGitHub {
       if (!t) return json(res, 401, { message: "Bad credentials" });
       const repositories = [...this.repos.entries()]
         .filter(([fp]) => !t.repos || t.repos.has(fp))
-        .map(([fp, r]) => ({ id: r.id, full_name: fp, default_branch: r.defaultBranch, permissions: { push: true, pull: true }, clone_url: `${this.base}/github/${fp}.git` }));
+        .map(([fp, r]) => ({ id: r.id, full_name: fp, default_branch: r.defaultBranch, permissions: { push: true, pull: true }, clone_url: `${this.cloneBase}/github/${fp}.git` }));
       return json(res, 200, { total_count: repositories.length, repositories });
     }
 

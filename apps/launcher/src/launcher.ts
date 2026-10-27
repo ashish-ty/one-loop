@@ -1,5 +1,14 @@
 import type Docker from "dockerode";
-import type { ContainerState, Owner, RemovedContainer, RunOnceResult, StartContainerParsed } from "@one-loop/protocol";
+import {
+  startContainerSchema,
+  type ContainerState,
+  type GitOpParsed,
+  type GitOpResult,
+  type Owner,
+  type RemovedContainer,
+  type RunOnceResult,
+  type StartContainerParsed,
+} from "@one-loop/protocol";
 import { buildCreateOptions, LABEL, type TemplateContext } from "./template.js";
 
 export class NotFoundError extends Error {}
@@ -25,7 +34,7 @@ const ownerKey = (o: Owner) => `${o.kind}:${o.id}`;
 export class Launcher {
   constructor(
     private readonly docker: Docker,
-    private readonly ctx: TemplateContext,
+    private readonly ctx: TemplateContext & { runBaseImage?: string },
   ) {}
 
   private labels(owner: Owner, role?: string): Record<string, string> {
@@ -184,6 +193,32 @@ export class Launcher {
     }
     const removed = await this.remove(id);
     return { ...removed, timedOut };
+  }
+
+  /**
+   * Runs the git helper from run-base. The token lives only in that one-shot container's own
+   * environment: the helper unsets it after reading, and the container is removed straight after.
+   */
+  async git(op: GitOpParsed): Promise<GitOpResult> {
+    if (!this.ctx.runBaseImage) throw new Error("the launcher has no run-base image configured");
+    const spec = startContainerSchema.parse({
+      owner: op.owner,
+      role: "git",
+      image: this.ctx.runBaseImage,
+      entrypoint: ["/opt/one-loop/git-helper.sh"],
+      cmd: [op.op],
+      env: {
+        GIT_HELPER_SPEC: JSON.stringify({ repos: op.repos, identity: op.identity ?? null }),
+        GIT_HELPER_CREDENTIAL: `${op.credential.username} ${op.credential.token}`,
+      },
+      limits: { cpus: 1, memoryMb: 1024 },
+      volumes: [{ name: op.volume, mountPath: "/workspace" }],
+      network: op.network,
+      hostGateway: op.hostGateway,
+    });
+    const result = await this.runOnce({ ...spec, timeoutSec: op.timeoutSec });
+    const scrub = (text: string) => [op.credential.token, Buffer.from(`${op.credential.username}:${op.credential.token}`).toString("base64")].reduce((t, secret) => t.split(secret).join("[redacted]"), text);
+    return { ok: result.exitCode === 0 && !result.timedOut, exitCode: result.exitCode, timedOut: result.timedOut, logs: scrub(result.logs) };
   }
 
   /** Removes every labelled container and network whose owner the app no longer knows as live. Volumes follow retention. */

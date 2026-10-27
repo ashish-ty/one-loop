@@ -41,6 +41,7 @@ services:
     network_mode: none # no TCP port: it serves a unix socket in a volume only the app shares
     environment:
       ONE_LOOP_INSTANCE_ID: ${ONE_LOOP_INSTANCE_ID:-one-loop}
+      ONE_LOOP_RUN_BASE_IMAGE: ${ONE_LOOP_REGISTRY:-ghcr.io/ashish-ty/one-loop}/run-base:${ONE_LOOP_VERSION:-dev}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - launcher-sock:/var/run/one-loop

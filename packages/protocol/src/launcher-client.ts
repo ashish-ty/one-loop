@@ -1,5 +1,5 @@
 import { request } from "node:http";
-import type { ContainerState, Owner, Preflight, RemovedContainer, RunOnce, RunOnceResult, StartContainer } from "./launcher.js";
+import type { ContainerState, GitOp, GitOpResult, Owner, Preflight, RemovedContainer, RunOnce, RunOnceResult, StartContainer } from "./launcher.js";
 
 export class LauncherError extends Error {
   constructor(
@@ -88,6 +88,9 @@ export class LauncherClient {
   }
   reconcile(liveOwners: Owner[], minAgeSec?: number) {
     return this.call<{ removedContainers: number; removedNetworks: number }>("POST", "/v1/reconcile", { liveOwners, minAgeSec });
+  }
+  git(op: GitOp) {
+    return this.call<GitOpResult>("POST", "/v1/git", op);
   }
   preflight() {
     return this.call<Preflight>("GET", "/v1/preflight");

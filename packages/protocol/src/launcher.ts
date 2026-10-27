@@ -90,4 +90,37 @@ export const reconcileSchema = z.object({
 });
 export type Reconcile = z.infer<typeof reconcileSchema>;
 
+const repoDir = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/, "must be a plain directory name");
+const branchName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/).refine((b) => !b.includes("..") && !b.endsWith(".lock") && !b.endsWith("/"), "not a safe branch name");
+
+/** One git operation in a one-shot helper container (ADR 0020). The token goes to that process only. */
+export const gitOpSchema = z
+  .object({
+    owner: ownerSchema,
+    op: z.enum(["clone", "checkout", "push", "head"]),
+    volume: volumeName,
+    network: networkName,
+    hostGateway: z.boolean().default(false),
+    repos: z
+      .array(
+        z.object({
+          url: z.string().url().regex(/^https?:\/\//, "must be an http(s) URL"),
+          dir: repoDir,
+          base: branchName.optional(),
+          branch: branchName.optional(),
+          message: z.string().max(5000).optional(),
+        }),
+      )
+      .min(1)
+      .max(20),
+    identity: z.object({ authorName: z.string().min(1).max(200), authorEmail: z.string().email(), committerName: z.string().min(1).max(200), committerEmail: z.string().email() }).optional(),
+    credential: z.object({ username: z.string().min(1).max(100).regex(/^\S+$/), token: z.string().min(1).max(4096).regex(/^\S+$/) }),
+    timeoutSec: z.number().int().min(10).max(3600).default(600),
+  })
+  .strict();
+export type GitOp = z.input<typeof gitOpSchema>;
+export type GitOpParsed = z.output<typeof gitOpSchema>;
+export const gitOpResultSchema = z.object({ ok: z.boolean(), exitCode: z.number().nullable(), timedOut: z.boolean(), logs: z.string() });
+export type GitOpResult = z.infer<typeof gitOpResultSchema>;
+
 export const LAUNCHER_PROTOCOL_VERSION = 1;

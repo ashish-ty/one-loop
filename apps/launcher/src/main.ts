@@ -28,7 +28,8 @@ async function main(): Promise<void> {
   }
   for (const s of result.soft) console.warn(`preflight warning: ${s}`);
 
-  const launcher = new Launcher(docker, { instanceId, diskQuota: result.facts.diskQuota });
+  const runBaseImage = process.env.ONE_LOOP_RUN_BASE_IMAGE ?? "ghcr.io/ashish-ty/one-loop/run-base:dev";
+  const launcher = new Launcher(docker, { instanceId, diskQuota: result.facts.diskQuota, runBaseImage });
   mkdirSync(dirname(socketPath), { recursive: true });
   if (existsSync(socketPath)) rmSync(socketPath);
   const server = createLauncherServer(launcher, preflight);

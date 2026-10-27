@@ -23,6 +23,8 @@ export class FakeGitLab {
   constructor(
     private readonly base: string,
     private readonly root: string,
+    /** Where containers reach git (e.g. host.docker.internal); APIs stay on `base`. */
+    private readonly cloneBase: string = base,
   ) {}
 
   get config() {
@@ -125,7 +127,7 @@ export class FakeGitLab {
       const min = Number(req.query.get("min_access_level") ?? 10);
       const list = [...this.repos.entries()]
         .filter(([fp]) => this.level(login!, fp) >= min)
-        .map(([fp, r]) => ({ id: r.id, path_with_namespace: fp, default_branch: r.defaultBranch, http_url_to_repo: `${this.base}/gitlab/${fp}.git`, permissions: { project_access: { access_level: this.level(login!, fp) } } }));
+        .map(([fp, r]) => ({ id: r.id, path_with_namespace: fp, default_branch: r.defaultBranch, http_url_to_repo: `${this.cloneBase}/gitlab/${fp}.git`, permissions: { project_access: { access_level: this.level(login!, fp) } } }));
       return json(res, 200, list);
     }
 

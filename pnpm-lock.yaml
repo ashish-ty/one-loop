@@ -94,6 +94,12 @@ importers:
         specifier: ^3.24.1
         version: 3.25.76
     devDependencies:
+      '@one-loop/fake-git-host':
+        specifier: workspace:*
+        version: link:../../test/fake-git-host
+      '@one-loop/git-providers':
+        specifier: workspace:*
+        version: link:../../packages/git-providers
       '@types/dockerode':
         specifier: ^3.3.32
         version: 3.3.47

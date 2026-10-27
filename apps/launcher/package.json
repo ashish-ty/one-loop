@@ -4,9 +4,16 @@
   "private": true,
   "type": "module",
   "main": "dist/main.js",
-  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
   "types": "dist/index.d.ts",
-  "bin": { "one-loop-launcher": "dist/main.js" },
+  "bin": {
+    "one-loop-launcher": "dist/main.js"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
@@ -21,5 +28,9 @@
     "dockerode": "^4.0.2",
     "zod": "^3.24.1"
   },
-  "devDependencies": { "@types/dockerode": "^3.3.32" }
+  "devDependencies": {
+    "@types/dockerode": "^3.3.32",
+    "@one-loop/fake-git-host": "workspace:*",
+    "@one-loop/git-providers": "workspace:*"
+  }
 }

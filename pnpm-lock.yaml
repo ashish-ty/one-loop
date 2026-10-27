@@ -50,6 +50,9 @@ importers:
       '@one-loop/git-providers':
         specifier: workspace:*
         version: link:../../packages/git-providers
+      '@one-loop/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
       fastify:
         specifier: ^5.2.0
         version: 5.12.7
@@ -78,6 +81,22 @@ importers:
       '@types/pg':
         specifier: ^8.11.10
         version: 8.23.1
+
+  apps/launcher:
+    dependencies:
+      '@one-loop/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      dockerode:
+        specifier: ^4.0.2
+        version: 4.0.12
+      zod:
+        specifier: ^3.24.1
+        version: 3.25.76
+    devDependencies:
+      '@types/dockerode':
+        specifier: ^3.3.32
+        version: 3.3.47
 
   apps/web:
     dependencies:
@@ -153,6 +172,12 @@ importers:
       '@one-loop/fake-git-host':
         specifier: workspace:*
         version: link:../../test/fake-git-host
+
+  packages/protocol:
+    dependencies:
+      zod:
+        specifier: ^3.24.1
+        version: 3.25.76
 
   test/e2e:
     devDependencies:

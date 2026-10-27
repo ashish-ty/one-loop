@@ -1,0 +1,93 @@
+import { z } from "zod";
+
+/** Who a container, network or volume belongs to. Every launcher object is labelled with it. */
+export const ownerSchema = z.object({
+  kind: z.enum(["run", "service", "git", "build", "grilling", "env", "proving"]),
+  id: z.string().regex(/^[a-zA-Z0-9_.-]{1,64}$/),
+});
+export type Owner = z.infer<typeof ownerSchema>;
+
+/** Only launcher-managed named volumes; never a host path. */
+export const volumeName = z.string().regex(/^ol-[a-z0-9][a-z0-9_.-]{0,120}$/, "must be a one-loop volume (ol-...)");
+export const networkName = z.string().regex(/^ol-[a-z0-9][a-z0-9_.-]{0,120}$/, "must be a one-loop network (ol-...)");
+
+const envName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/);
+const absPath = z.string().regex(/^\/[^\0]*$/).refine((p) => !p.split("/").includes(".."), "no .. segments");
+
+export const limitsSchema = z.object({
+  cpus: z.number().positive().max(256),
+  memoryMb: z.number().int().min(16).max(1024 * 1024),
+  pids: z.number().int().min(16).max(65536).default(1024),
+  diskGb: z.number().int().min(1).max(10_000).optional(),
+});
+
+export const startContainerSchema = z.object({
+  owner: ownerSchema,
+  /** Logical role inside the owner, e.g. "run", "service-postgres", "git". */
+  role: z.string().regex(/^[a-z0-9-]{1,40}$/),
+  image: z.string().min(1).max(300).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:/@-]*$/, "must be an image reference"),
+  cmd: z.array(z.string().max(100_000)).max(200).optional(),
+  entrypoint: z.array(z.string().max(1000)).max(20).optional(),
+  env: z.record(envName, z.string().max(100_000)).default({}),
+  /** Non-root uid[:gid]. */
+  user: z
+    .string()
+    .regex(/^[0-9]{1,10}(:[0-9]{1,10})?$/)
+    .refine((u) => !u.startsWith("0:") && u !== "0", "must not be root")
+    .default("1000:1000"),
+  workdir: absPath.optional(),
+  limits: limitsSchema,
+  volumes: z.array(z.object({ name: volumeName, mountPath: absPath, readOnly: z.boolean().default(false) })).max(20).default([]),
+  /** Files written to an in-memory tmpfs before the command runs (Setup secrets). */
+  tmpfs: z.array(z.object({ mountPath: absPath, sizeMb: z.number().int().min(1).max(512).default(16) })).max(5).default([]),
+  network: networkName.optional(),
+  networkAliases: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/)).max(5).default([]),
+  /** Published on loopback only. */
+  ports: z.array(z.object({ container: z.number().int().min(1).max(65535), host: z.number().int().min(1024).max(65535) })).max(20).default([]),
+  isolation: z.enum(["runc", "gvisor"]).default("runc"),
+  /** Lets a Run container dial the app's gateway and model proxy on the host. */
+  hostGateway: z.boolean().default(false),
+})
+  // Unknown fields are refused, never ignored: the template decides everything else.
+  .strict();
+export type StartContainer = z.input<typeof startContainerSchema>;
+export type StartContainerParsed = z.output<typeof startContainerSchema>;
+
+export const containerRef = z.object({ id: z.string().regex(/^[a-f0-9]{12,64}$/) });
+
+export const containerStateSchema = z.object({
+  id: z.string(),
+  owner: ownerSchema,
+  role: z.string(),
+  running: z.boolean(),
+  exitCode: z.number().nullable(),
+  oomKilled: z.boolean(),
+  createdAt: z.string(),
+});
+export type ContainerState = z.infer<typeof containerStateSchema>;
+
+export const removedContainerSchema = z.object({ exitCode: z.number().nullable(), oomKilled: z.boolean(), logs: z.string() });
+export type RemovedContainer = z.infer<typeof removedContainerSchema>;
+
+export const runOnceSchema = startContainerSchema.extend({ timeoutSec: z.number().int().min(1).max(24 * 3600).default(600) });
+export type RunOnce = z.input<typeof runOnceSchema>;
+export const runOnceResultSchema = z.object({ exitCode: z.number().nullable(), oomKilled: z.boolean(), timedOut: z.boolean(), logs: z.string() });
+export type RunOnceResult = z.infer<typeof runOnceResultSchema>;
+
+export const preflightSchema = z.object({
+  ok: z.boolean(),
+  hard: z.array(z.string()),
+  soft: z.array(z.string()),
+  facts: z.object({ dockerVersion: z.string(), cgroupVersion: z.string(), storageDriver: z.string(), diskQuota: z.boolean(), gvisor: z.boolean(), cpus: z.number(), memoryMb: z.number() }),
+});
+export type Preflight = z.infer<typeof preflightSchema>;
+
+export const reconcileSchema = z.object({
+  /** Owners that are still live; every other labelled container is an orphan. */
+  liveOwners: z.array(ownerSchema),
+  /** Leave anything younger than this alone: it may belong to an owner being created right now. */
+  minAgeSec: z.number().int().min(0).max(86400).default(120),
+});
+export type Reconcile = z.infer<typeof reconcileSchema>;
+
+export const LAUNCHER_PROTOCOL_VERSION = 1;

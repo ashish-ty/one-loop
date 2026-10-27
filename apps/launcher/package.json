@@ -1,0 +1,25 @@
+{
+  "name": "@one-loop/launcher",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.js",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "types": "dist/index.d.ts",
+  "bin": { "one-loop-launcher": "dist/main.js" },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "preflight": "node dist/main.js preflight",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src test",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts --coverage"
+  },
+  "dependencies": {
+    "@one-loop/protocol": "workspace:*",
+    "dockerode": "^4.0.2",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": { "@types/dockerode": "^3.3.32" }
+}

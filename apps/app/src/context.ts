@@ -1,6 +1,7 @@
 import type pg from "pg";
 import type { Db } from "@one-loop/db";
 import type { GitHost, GitProvider } from "@one-loop/git-providers";
+import type { LauncherClient } from "@one-loop/protocol";
 import type { InstallConfig } from "./config.js";
 import type { Cipher } from "./crypto.js";
 import type { DomainEvents } from "./events.js";
@@ -19,6 +20,7 @@ export interface AppDeps {
   secrets: SecretsStore;
   memberCredentials: MemberCredentials;
   repoCredentials: RepoCredentials;
+  launcher: LauncherClient;
 }
 
 export function publicUrl(config: InstallConfig): string {

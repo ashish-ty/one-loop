@@ -26,12 +26,24 @@ services:
     network_mode: host # ADR 0017: reaches loopback Preview ports and accepts runners at host-gateway
     depends_on:
       postgres: { condition: service_healthy }
+      launcher: { condition: service_healthy }
     volumes:
       - ./one-loop.yaml:/etc/one-loop/one-loop.yaml:ro
       - ./secrets:/etc/one-loop/secrets:ro
       - appdata:/var/lib/one-loop
       - launcher-sock:/var/run/one-loop
       - ${ONE_LOOP_BACKUP_DIR:-./backups}:/var/backups/one-loop
+
+  launcher:
+    image: ${ONE_LOOP_REGISTRY:-ghcr.io/ashish-ty/one-loop}/launcher:${ONE_LOOP_VERSION:-dev}
+    build: { context: .., dockerfile: deploy/Dockerfile.launcher }
+    restart: unless-stopped
+    network_mode: none # no TCP port: it serves a unix socket in a volume only the app shares
+    environment:
+      ONE_LOOP_INSTANCE_ID: ${ONE_LOOP_INSTANCE_ID:-one-loop}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - launcher-sock:/var/run/one-loop
 
   caddy:
     image: caddy:2.8-alpine

@@ -1,0 +1,215 @@
+import type Docker from "dockerode";
+import type { ContainerState, Owner, RemovedContainer, RunOnceResult, StartContainerParsed } from "@one-loop/protocol";
+import { buildCreateOptions, LABEL, type TemplateContext } from "./template.js";
+
+export class NotFoundError extends Error {}
+
+const MAX_LOG_BYTES = 2 * 1024 * 1024;
+
+function demux(buf: Buffer): string {
+  // Docker multiplexes stdout and stderr with 8-byte frame headers when there is no TTY.
+  const out: Buffer[] = [];
+  let i = 0;
+  while (i + 8 <= buf.length) {
+    const size = buf.readUInt32BE(i + 4);
+    if (buf[i]! > 2 || buf[i + 1] !== 0) return buf.toString("utf8");
+    out.push(buf.subarray(i + 8, i + 8 + size));
+    i += 8 + size;
+  }
+  return Buffer.concat(out).toString("utf8");
+}
+
+const ownerKey = (o: Owner) => `${o.kind}:${o.id}`;
+
+/** Docker operations behind the launcher's typed verbs. Acts only on objects labelled with this Instance. */
+export class Launcher {
+  constructor(
+    private readonly docker: Docker,
+    private readonly ctx: TemplateContext,
+  ) {}
+
+  private labels(owner: Owner, role?: string): Record<string, string> {
+    return { [LABEL.instance]: this.ctx.instanceId, [LABEL.ownerKind]: owner.kind, [LABEL.ownerId]: owner.id, ...(role ? { [LABEL.role]: role } : {}) };
+  }
+
+  private async ours(id: string): Promise<Docker.ContainerInspectInfo> {
+    try {
+      const info = await this.docker.getContainer(id).inspect();
+      if (info.Config.Labels?.[LABEL.instance] !== this.ctx.instanceId) throw new NotFoundError(`no one-loop container ${id}`);
+      return info;
+    } catch (error) {
+      if (error instanceof NotFoundError) throw error;
+      if ((error as { statusCode?: number }).statusCode === 404) throw new NotFoundError(`no container ${id}`);
+      throw error;
+    }
+  }
+
+  private async ensureImage(image: string): Promise<void> {
+    try {
+      await this.docker.getImage(image).inspect();
+      return;
+    } catch {
+      // not present locally: pull it
+    }
+    const stream = await this.docker.pull(image);
+    await new Promise<void>((resolve, reject) => this.docker.modem.followProgress(stream, (err) => (err ? reject(err) : resolve())));
+  }
+
+  async ensureNetwork(name: string, owner: Owner): Promise<void> {
+    const existing = await this.docker.listNetworks({ filters: { name: [name] } });
+    if (existing.some((n) => n.Name === name)) return;
+    await this.docker.createNetwork({ Name: name, Driver: "bridge", Labels: this.labels(owner), CheckDuplicate: true });
+  }
+
+  async removeNetwork(name: string): Promise<void> {
+    const [net] = (await this.docker.listNetworks({ filters: { name: [name], label: [`${LABEL.instance}=${this.ctx.instanceId}`] } })).filter((n) => n.Name === name);
+    if (net) await this.docker.getNetwork(net.Id).remove().catch(() => undefined);
+  }
+
+  async connectNetwork(name: string, containerId: string, aliases: string[] = []): Promise<void> {
+    await this.ours(containerId);
+    await this.docker.getNetwork(name).connect({ Container: containerId, EndpointConfig: { Aliases: aliases } });
+  }
+
+  async disconnectNetwork(name: string, containerId: string): Promise<void> {
+    await this.ours(containerId);
+    await this.docker.getNetwork(name).disconnect({ Container: containerId, Force: true }).catch(() => undefined);
+  }
+
+  async ensureVolume(name: string, owner: Owner): Promise<void> {
+    try {
+      await this.docker.getVolume(name).inspect();
+    } catch {
+      await this.docker.createVolume({ Name: name, Labels: this.labels(owner) });
+    }
+  }
+
+  async removeVolume(name: string): Promise<void> {
+    try {
+      const info = await this.docker.getVolume(name).inspect();
+      if (info.Labels?.[LABEL.instance] !== this.ctx.instanceId) return;
+      await this.docker.getVolume(name).remove();
+    } catch {
+      // already gone
+    }
+  }
+
+  async listVolumes(owner?: Owner): Promise<Array<{ name: string; owner: Owner; createdAt: string }>> {
+    const label = [`${LABEL.instance}=${this.ctx.instanceId}`];
+    if (owner) label.push(`${LABEL.ownerKind}=${owner.kind}`, `${LABEL.ownerId}=${owner.id}`);
+    const res = await this.docker.listVolumes({ filters: { label } });
+    return (res.Volumes ?? []).map((v) => ({
+      name: v.Name,
+      owner: { kind: v.Labels?.[LABEL.ownerKind] as Owner["kind"], id: v.Labels?.[LABEL.ownerId] ?? "" },
+      createdAt: (v as unknown as { CreatedAt?: string }).CreatedAt ?? "",
+    }));
+  }
+
+  async start(spec: StartContainerParsed): Promise<{ id: string }> {
+    await this.ensureImage(spec.image);
+    if (spec.network) await this.ensureNetwork(spec.network, spec.owner);
+    for (const v of spec.volumes) await this.ensureVolume(v.name, spec.owner);
+    const container = await this.docker.createContainer(buildCreateOptions(spec, this.ctx));
+    await container.start();
+    return { id: container.id };
+  }
+
+  async stop(id: string, timeoutSec = 10): Promise<void> {
+    const info = await this.ours(id);
+    if (info.State.Running) await this.docker.getContainer(id).stop({ t: timeoutSec }).catch(() => undefined);
+  }
+
+  async inspect(id: string): Promise<ContainerState> {
+    return this.toState(await this.ours(id));
+  }
+
+  private toState(info: Docker.ContainerInspectInfo): ContainerState {
+    const l = info.Config.Labels ?? {};
+    return {
+      id: info.Id,
+      owner: { kind: l[LABEL.ownerKind] as Owner["kind"], id: l[LABEL.ownerId] ?? "" },
+      role: l[LABEL.role] ?? "",
+      running: info.State.Running,
+      exitCode: info.State.Running ? null : info.State.ExitCode,
+      oomKilled: info.State.OOMKilled,
+      createdAt: info.Created,
+    };
+  }
+
+  async logs(id: string, tail = 2000): Promise<string> {
+    await this.ours(id);
+    const buf = (await this.docker.getContainer(id).logs({ stdout: true, stderr: true, tail, follow: false })) as unknown as Buffer;
+    const text = demux(Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf)));
+    return text.length > MAX_LOG_BYTES ? text.slice(-MAX_LOG_BYTES) : text;
+  }
+
+  /** Collects exit code, OOM status and logs, then removes. Never `--rm`. */
+  async remove(id: string): Promise<RemovedContainer> {
+    const info = await this.ours(id);
+    if (info.State.Running) await this.docker.getContainer(id).stop({ t: 10 }).catch(() => undefined);
+    const after = await this.docker.getContainer(id).inspect();
+    const logs = await this.logs(id);
+    await this.docker.getContainer(id).remove({ force: true, v: false });
+    return { exitCode: after.State.ExitCode, oomKilled: after.State.OOMKilled, logs };
+  }
+
+  async list(owner?: Owner): Promise<ContainerState[]> {
+    const label = [`${LABEL.instance}=${this.ctx.instanceId}`];
+    if (owner) label.push(`${LABEL.ownerKind}=${owner.kind}`, `${LABEL.ownerId}=${owner.id}`);
+    const items = await this.docker.listContainers({ all: true, filters: { label } });
+    return items.map((c) => ({
+      id: c.Id,
+      owner: { kind: c.Labels[LABEL.ownerKind] as Owner["kind"], id: c.Labels[LABEL.ownerId] ?? "" },
+      role: c.Labels[LABEL.role] ?? "",
+      running: c.State === "running",
+      exitCode: null,
+      oomKilled: false,
+      createdAt: new Date(c.Created * 1000).toISOString(),
+    }));
+  }
+
+  /** Starts a one-shot container, waits for it (with a timeout), and removes it after collecting its result. */
+  async runOnce(spec: StartContainerParsed & { timeoutSec: number }): Promise<RunOnceResult> {
+    const { id } = await this.start(spec);
+    const container = this.docker.getContainer(id);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      void container.kill().catch(() => undefined);
+    }, spec.timeoutSec * 1000);
+    try {
+      await container.wait();
+    } finally {
+      clearTimeout(timer);
+    }
+    const removed = await this.remove(id);
+    return { ...removed, timedOut };
+  }
+
+  /** Removes every labelled container and network whose owner the app no longer knows as live. Volumes follow retention. */
+  async reconcile(liveOwners: Owner[], minAgeSec = 0): Promise<{ removedContainers: number; removedNetworks: number }> {
+    const live = new Set(liveOwners.map(ownerKey));
+    const cutoff = Date.now() - minAgeSec * 1000;
+    let removedContainers = 0;
+    const containers = await this.list();
+    for (const c of containers) {
+      if (live.has(ownerKey(c.owner)) || new Date(c.createdAt).getTime() > cutoff) continue;
+      await this.docker.getContainer(c.id).remove({ force: true }).catch(() => undefined);
+      removedContainers++;
+    }
+    let removedNetworks = 0;
+    const nets = await this.docker.listNetworks({ filters: { label: [`${LABEL.instance}=${this.ctx.instanceId}`] } });
+    for (const n of nets) {
+      const owner = { kind: n.Labels?.[LABEL.ownerKind] as Owner["kind"], id: n.Labels?.[LABEL.ownerId] ?? "" };
+      if (live.has(ownerKey(owner)) || new Date(n.Created).getTime() > cutoff) continue;
+      await this.docker.getNetwork(n.Id).remove().then(() => removedNetworks++).catch(() => undefined);
+    }
+    return { removedContainers, removedNetworks };
+  }
+
+  /** Backstop: stopped one-loop containers older than a day go, whatever the app thinks. */
+  async prune(): Promise<number> {
+    const res = await this.docker.pruneContainers({ filters: { label: [`${LABEL.instance}=${this.ctx.instanceId}`], until: ["24h"] } });
+    return res.ContainersDeleted?.length ?? 0;
+  }
+}

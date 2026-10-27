@@ -1,6 +1,7 @@
 import type pg from "pg";
 import { createDb } from "@one-loop/db";
 import type { GitHost, GitProvider } from "@one-loop/git-providers";
+import { LauncherClient } from "@one-loop/protocol";
 import type { InstallConfig } from "./config.js";
 import type { AppDeps } from "./context.js";
 import type { Cipher } from "./crypto.js";
@@ -23,5 +24,6 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
     secrets,
     memberCredentials: new MemberCredentials(db, cipher, providers),
     repoCredentials: new RepoCredentials(db, secrets, providers.gitlab),
+    launcher: new LauncherClient(config.launcherSocket),
   };
 }

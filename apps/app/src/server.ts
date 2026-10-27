@@ -3,6 +3,8 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { authPlugin } from "./auth/plugin.js";
 import { authRoutes } from "./auth/routes.js";
 import type { AppDeps } from "./context.js";
+import { useZod } from "./http.js";
+import { memberRoutes } from "./members/routes.js";
 
 export interface ServerDeps {
   webRoot: string;
@@ -13,6 +15,7 @@ export interface ServerDeps {
 
 export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: deps.logger ?? false, trustProxy: true });
+  useZod(app);
 
   app.get("/healthz", async (_req, reply) => {
     const dbOk = await deps.checkDatabase().catch(() => false);
@@ -21,7 +24,10 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
 
   if (deps.api) {
     await app.register(authPlugin, deps.api);
-    await app.register(async (scope) => authRoutes(scope, deps.api!));
+    const api = deps.api;
+    for (const routes of [authRoutes, memberRoutes]) {
+      await app.register(async (scope) => routes(scope, api));
+    }
   }
 
   await app.register(fastifyStatic, { root: deps.webRoot, wildcard: false });

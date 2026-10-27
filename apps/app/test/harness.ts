@@ -10,6 +10,7 @@ import { startPostgres, type TestPostgres } from "@one-loop/test-support";
 import { parseInstallConfig, type InstallConfig } from "../src/config.js";
 import type { AppDeps } from "../src/context.js";
 import { createCipher } from "../src/crypto.js";
+import { DomainEvents } from "../src/events.js";
 import { buildServer } from "../src/server.js";
 
 export interface Session {
@@ -66,6 +67,7 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}): Prom
     pool,
     db: createDb(pool),
     cipher: createCipher(Buffer.alloc(32, 1)),
+    events: new DomainEvents(),
     providers: {
       github: createGitHubProvider({ ...fake.github.config }),
       gitlab: createGitLabProvider({ ...fake.gitlab.config }),

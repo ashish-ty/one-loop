@@ -4,6 +4,7 @@ import { acquireLeadership, createDb, runMigrations } from "@one-loop/db";
 import { createGitHubProvider, createGitLabProvider, type GitHost, type GitProvider } from "@one-loop/git-providers";
 import { loadInstallConfig, type InstallConfig } from "./config.js";
 import { createCipher, parseMasterKey } from "./crypto.js";
+import { DomainEvents } from "./events.js";
 import { Orchestrator } from "./orchestrator.js";
 import { buildServer } from "./server.js";
 
@@ -41,7 +42,7 @@ async function main(): Promise<void> {
     webRoot: config.webRoot,
     logger: !config.testMode,
     checkDatabase: async () => (await pool.query("select 1")).rowCount === 1,
-    api: { config, pool, db, cipher, providers: buildProviders(config) },
+    api: { config, pool, db, cipher, providers: buildProviders(config), events: new DomainEvents() },
   });
   const orchestrator = new Orchestrator({ acquire: () => acquireLeadership(pool), onLead: () => undefined });
   await orchestrator.start();

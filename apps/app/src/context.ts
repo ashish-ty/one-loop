@@ -3,6 +3,7 @@ import type { Db } from "@one-loop/db";
 import type { GitHost, GitProvider } from "@one-loop/git-providers";
 import type { InstallConfig } from "./config.js";
 import type { Cipher } from "./crypto.js";
+import type { DomainEvents } from "./events.js";
 
 /** Everything the API needs, built once in main.ts (or a test harness). */
 export interface AppDeps {
@@ -11,6 +12,7 @@ export interface AppDeps {
   db: Db;
   cipher: Cipher;
   providers: Partial<Record<GitHost, GitProvider>>;
+  events: DomainEvents;
 }
 
 export function publicUrl(config: InstallConfig): string {

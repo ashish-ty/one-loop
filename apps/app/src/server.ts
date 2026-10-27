@@ -4,6 +4,7 @@ import { authPlugin } from "./auth/plugin.js";
 import { authRoutes } from "./auth/routes.js";
 import type { AppDeps } from "./context.js";
 import { useZod } from "./http.js";
+import { harnessRoutes } from "./harness/routes.js";
 import { memberRoutes } from "./members/routes.js";
 
 export interface ServerDeps {
@@ -25,7 +26,7 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
   if (deps.api) {
     await app.register(authPlugin, deps.api);
     const api = deps.api;
-    for (const routes of [authRoutes, memberRoutes]) {
+    for (const routes of [authRoutes, memberRoutes, harnessRoutes]) {
       await app.register(async (scope) => routes(scope, api));
     }
   }

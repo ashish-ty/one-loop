@@ -3,6 +3,7 @@ import { createRootRoute, createRoute, createRouter, Navigate, Outlet } from "@t
 import { api, ApiError, setCsrfToken, type Me } from "./api.js";
 import { AdminLayout } from "./pages/admin/AdminLayout.js";
 import { Audit } from "./pages/admin/Audit.js";
+import { Harnesses } from "./pages/admin/Harnesses.js";
 import { Members } from "./pages/admin/Members.js";
 import { Login } from "./pages/Login.js";
 import { Placeholder } from "./pages/Placeholder.js";
@@ -59,7 +60,7 @@ const routeTree = rootRoute.addChildren([
       adminPage("/members", Members),
       adminPage("/audit", Audit),
       adminSoon("/repositories"),
-      adminSoon("/harnesses"),
+      adminPage("/harnesses", Harnesses),
       adminSoon("/capacity"),
       adminSoon("/runs"),
       adminSoon("/retention"),

@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 export interface Cipher {
   encrypt(plain: string): string;
@@ -35,4 +36,15 @@ export function parseMasterKey(contents: Buffer): Buffer {
   const b64 = Buffer.from(text, "base64");
   if (b64.length === 32) return b64;
   throw new Error("the master key file must hold 32 bytes (raw, hex or base64)");
+}
+
+/** The app refuses to start without the master key; it is never stored in the DB or a backup. */
+export function loadMasterKey(path: string): Buffer {
+  let contents: Buffer;
+  try {
+    contents = readFileSync(path);
+  } catch {
+    throw new Error(`The master key file ${path} can't be read. one-loop won't start without it.`);
+  }
+  return parseMasterKey(contents);
 }

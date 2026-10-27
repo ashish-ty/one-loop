@@ -11,6 +11,7 @@ import { parseInstallConfig, type InstallConfig } from "../src/config.js";
 import type { AppDeps } from "../src/context.js";
 import { createCipher } from "../src/crypto.js";
 import { DomainEvents } from "../src/events.js";
+import { SecretsStore } from "../src/secrets/store.js";
 import { buildServer } from "../src/server.js";
 
 export interface Session {
@@ -62,11 +63,14 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}): Prom
   });
   if (!parsed.ok) throw new Error(parsed.errors.join("; "));
 
+  const database = createDb(pool);
+  const cipher = createCipher(Buffer.alloc(32, 1));
   const deps: AppDeps = {
     config: parsed.config,
     pool,
-    db: createDb(pool),
-    cipher: createCipher(Buffer.alloc(32, 1)),
+    db: database,
+    cipher,
+    secrets: new SecretsStore(database, cipher),
     events: new DomainEvents(),
     providers: {
       github: createGitHubProvider({ ...fake.github.config }),

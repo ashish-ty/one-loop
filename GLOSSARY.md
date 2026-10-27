@@ -35,7 +35,7 @@ One unit of a Loop's work, carried out as one prompt turn to a Harness, that mus
 _Avoid_: Task, stage, job
 
 **Judge**:
-A separate agent that checks a step's output against stated criteria. A Judge is never a step's only Proof: a deterministic check always comes before it.
+A separate agent that checks a step's output against stated criteria. A Judge is never a step's only Proof: a deterministic check always comes before it, and it runs as a fresh read-only session in the Run's container.
 _Avoid_: Reviewer, evaluator
 
 **Gated action**:
@@ -109,6 +109,10 @@ _Avoid_: Agent (the harness is the program; an agent is the running worker), mod
 **Adapter**:
 The piece of one-loop that lets it drive one specific Harness through a common contract.
 _Avoid_: Plugin, driver, connector
+
+**Repository**:
+A git-host repository an Admin has connected to the Instance, so Workspaces can use it. On GitLab it carries the connecting Admin's token, used only to build Snapshots.
+_Avoid_: Repo connection, project (GitLab's word for it)
 
 **Workspace**:
 A reusable setup for Runs: which repositories to check out, how to prepare them, which Services run beside them, and how much CPU, memory, and disk to give.

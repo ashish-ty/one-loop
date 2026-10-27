@@ -2,7 +2,7 @@
 
 This page shows, as diagrams, the decisions made so far on the [v1 map](https://github.com/ashish-ty/one-loop/issues/3): how many containers a Run gets, and how a Run stops, pauses and resumes. Each decision lives in its ticket or ADR, which are linked from each section, and those win if this page disagrees.
 
-> **Still open:** where a Judge's session runs. Everything else on this page is decided, including the Run lifecycle, settled in [What is a Run's lifecycle, and how does the Inbox gate it?](https://github.com/ashish-ty/one-loop/issues/11) and [ADR 0012](../adr/0012-one-owner-answers-for-a-run.md).
+> Everything on this page is decided, including the Run lifecycle, settled in [What is a Run's lifecycle, and how does the Inbox gate it?](https://github.com/ashish-ty/one-loop/issues/11) and [ADR 0012](../adr/0012-one-owner-answers-for-a-run.md), and where a Judge runs, settled in [ADR 0027](../adr/0027-a-judge-is-a-fresh-session-in-the-run-container.md).
 
 ## 1. What runs on the host
 
@@ -46,7 +46,7 @@ flowchart LR
 
 ## 2. How many containers a Run gets
 
-**While running: one Run container, plus one container per Service the Workspace declares.** A Workspace with Postgres and Redis gives 3 containers. Every step, Pass and the Setup repair turn runs inside that one Run container, as Harness sessions. (Where a Judge's session runs isn't decided yet.) **While queued or paused, a Run has none**: only its volumes remain.
+**While running: one Run container, plus one container per Service the Workspace declares.** A Workspace with Postgres and Redis gives 3 containers. Every step, Pass, Judge and the Setup repair turn runs inside that one Run container, as Harness sessions ([ADR 0027](../adr/0027-a-judge-is-a-fresh-session-in-the-run-container.md)). **While queued or paused, a Run has none**: only its volumes remain.
 
 Things that are *not* per-Run containers:
 

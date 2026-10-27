@@ -126,6 +126,41 @@ describe("launcher verbs against host Docker", () => {
   });
 
   it("answers unknown verbs with 404", async () => {
-    await expect((client as unknown as { call: (m: string, p: string) => Promise<unknown> }).call("POST", "/v1/containers/exec")).rejects.toMatchObject({ status: 404 });
+    await expect((client as unknown as { call: (m: string, p: string) => Promise<unknown> }).call("POST", "/v1/containers/attach-raw")).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("exec and commit", () => {
+  it("execs as a non-root user with exec-only env, and commits a snapshot image without it", async () => {
+    const { id } = await client.start({ owner: { kind: "build", id: "b1" }, role: "setup", image: IMAGE, cmd: ["sleep", "60"], limits, tmpfs: [{ mountPath: "/run/one-loop/secrets", sizeMb: 1 }] });
+    const r = await client.exec({ id, cmd: ["sh", "-c", 'echo "$SECRET_X" > /run/one-loop/secrets/x && mkdir -p /tmp/w && echo built > /tmp/w/out && id -u && cat /run/one-loop/secrets/x'], env: { SECRET_X: "s3cr3t-value" } });
+    expect(r).toMatchObject({ exitCode: 0, timedOut: false });
+    expect(r.output).toContain("1000");
+    expect(r.output).toContain("s3cr3t-value");
+    const fail = await client.exec({ id, cmd: ["sh", "-c", "exit 7"] });
+    expect(fail.exitCode).toBe(7);
+    const slow = await client.exec({ id, cmd: ["sleep", "30"], timeoutSec: 1 });
+    expect(slow.timedOut).toBe(true);
+
+    const tag = `one-loop-snapshot/${instanceId}:s1`;
+    await client.stop(id, 1);
+    await client.commit({ id, tag, labels: { "one-loop.snapshot": "s1" } });
+    await client.remove(id);
+    expect(await client.imageExists(tag)).toEqual({ exists: true });
+    const img = await docker.getImage(tag).inspect();
+    expect(JSON.stringify(img.Config.Env)).not.toContain("s3cr3t-value");
+    expect(img.Config.WorkingDir).toBe("/workspace");
+    const check = await client.runOnce({ owner: { kind: "proving", id: "p1" }, role: "prove", image: tag, cmd: ["sh", "-c", "cat /tmp/w/out; ls /run/one-loop/secrets 2>&1; grep -rs s3cr3t-value /tmp /workspace /etc /home /run /var /usr 2>/dev/null; echo done"], limits });
+    expect(check.logs).toContain("built");
+    expect(check.logs).not.toContain("s3cr3t-value");
+    await client.removeImage(tag);
+    expect(await client.imageExists(tag)).toEqual({ exists: false });
+  });
+
+  it("refuses an exec as root, a foreign tag, or a foreign container", async () => {
+    await expect(client.exec({ id: "a".repeat(64), cmd: ["true"], user: "0" } as never)).rejects.toMatchObject({ status: 400 });
+    await expect(client.commit({ id: "a".repeat(64), tag: "alpine:latest" })).rejects.toMatchObject({ status: 400 });
+    await expect(client.exec({ id: "a".repeat(64), cmd: ["true"] })).rejects.toMatchObject({ status: 404 });
+    await expect(client.removeImage("alpine:3.20")).rejects.toMatchObject({ status: 400 });
   });
 });

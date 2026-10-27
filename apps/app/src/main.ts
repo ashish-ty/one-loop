@@ -7,6 +7,7 @@ import { createCipher, loadMasterKey } from "./crypto.js";
 import { createDeps } from "./deps.js";
 import { Orchestrator } from "./orchestrator.js";
 import { buildServer } from "./server.js";
+import { startSnapshotWorkers } from "./workspaces/routes.js";
 
 const readSecret = (path: string) => readFileSync(path, "utf8").trim();
 
@@ -37,19 +38,27 @@ async function main(): Promise<void> {
   const pool = new pg.Pool({ connectionString: config.databaseUrl });
   await runMigrations(pool);
 
+  const deps = createDeps(config, pool, cipher, buildProviders(config));
+  await deps.jobs.start();
   const app = await buildServer({
     webRoot: config.webRoot,
     logger: !config.testMode,
     checkDatabase: async () => (await pool.query("select 1")).rowCount === 1,
-    api: createDeps(config, pool, cipher, buildProviders(config)),
+    api: deps,
   });
-  const orchestrator = new Orchestrator({ acquire: () => acquireLeadership(pool), onLead: () => undefined });
+  const orchestrator = new Orchestrator({
+    acquire: () => acquireLeadership(pool),
+    onLead: () => {
+      void startSnapshotWorkers(deps).catch((e: unknown) => console.error("snapshot workers failed to start", e));
+    },
+  });
   await orchestrator.start();
   await app.listen({ host: config.listen.host, port: config.listen.port });
 
   const shutdown = async (): Promise<void> => {
     await app.close();
     await orchestrator.stop();
+    await deps.jobs.stop();
     await pool.end();
     process.exit(0);
   };

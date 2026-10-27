@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -10,6 +10,7 @@ import { startPostgres } from "@one-loop/test-support";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const APP_PORT = 18080;
 export const FAKE_PORT = 18090;
+const RUN_BASE = "one-loop/run-base:test";
 
 async function waitFor(url: string, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -30,8 +31,15 @@ async function waitFor(url: string, timeoutMs: number): Promise<void> {
  */
 export default async function globalSetup(): Promise<() => Promise<void>> {
   const db = await startPostgres();
-  const fake = await startFakeGitHost({ port: FAKE_PORT });
+  const fake = await startFakeGitHost({ port: FAKE_PORT, host: "0.0.0.0", publicHost: "host.docker.internal" });
   const dir = mkdtempSync(join(tmpdir(), "one-loop-e2e-"));
+  const instanceId = `e2e${Date.now().toString(36)}`;
+  execFileSync("docker", ["build", "-q", "-t", RUN_BASE, join(root, "deploy/images/run-base")], { stdio: "ignore" });
+  const launcherSocket = join(dir, "launcher.sock");
+  const launcher: ChildProcess = spawn("node", [join(root, "apps/launcher/dist/main.js")], {
+    env: { ...process.env, LAUNCHER_SOCKET: launcherSocket, ONE_LOOP_INSTANCE_ID: instanceId, ONE_LOOP_RUN_BASE_IMAGE: RUN_BASE },
+    stdio: "inherit",
+  });
   writeFileSync(join(dir, "master.key"), Buffer.alloc(32, 7));
   writeFileSync(join(dir, "gh-secret"), fake.github.clientSecret);
   writeFileSync(join(dir, "gh-key.pem"), fake.github.privateKeyPem);
@@ -52,6 +60,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     github: { appId: gh.appId, appSlug: gh.appSlug, clientId: gh.clientId, clientSecretFile: join(dir, "gh-secret"), privateKeyFile: join(dir, "gh-key.pem"), apiUrl: gh.apiUrl, webUrl: gh.webUrl },
     gitlab: { baseUrl: fake.gitlab.config.baseUrl, clientId: fake.gitlab.config.clientId, clientSecretFile: join(dir, "gl-secret") },
     testMode: true,
+    instanceId,
+    launcherSocket,
+    runBaseImage: RUN_BASE,
   };
   const configPath = join(dir, "one-loop.yaml");
   writeFileSync(configPath, stringify(config));
@@ -63,6 +74,13 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   await waitFor(`http://127.0.0.1:${APP_PORT}/healthz`, 30_000);
   return async () => {
     app.kill("SIGTERM");
+    launcher.kill("SIGTERM");
+    for (const kind of ["container", "volume", "network"]) {
+      const ids = execFileSync("docker", [kind, "ls", "-q", ...(kind === "container" ? ["-a"] : []), "--filter", `label=one-loop.instance=${instanceId}`], { encoding: "utf8" }).split("\n").filter(Boolean);
+      if (ids.length) execFileSync("docker", [kind, "rm", "-f", ...ids].filter((a) => !(kind === "network" && a === "-f")), { stdio: "ignore" });
+    }
+    const images = execFileSync("docker", ["image", "ls", "-q", "--filter", `label=one-loop.instance=${instanceId}`], { encoding: "utf8" }).split("\n").filter(Boolean);
+    if (images.length) execFileSync("docker", ["image", "rm", "-f", ...images], { stdio: "ignore" });
     await fake.stop();
     await db.stop();
   };

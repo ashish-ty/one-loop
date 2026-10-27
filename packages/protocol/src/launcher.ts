@@ -123,4 +123,32 @@ export type GitOpParsed = z.output<typeof gitOpSchema>;
 export const gitOpResultSchema = z.object({ ok: z.boolean(), exitCode: z.number().nullable(), timedOut: z.boolean(), logs: z.string() });
 export type GitOpResult = z.infer<typeof gitOpResultSchema>;
 
+/** Snapshot images are the only images the launcher creates or removes. */
+export const snapshotTag = z.string().regex(/^one-loop-snapshot\/[a-z0-9-]{1,64}:[a-z0-9-]{1,64}$/, "must be a one-loop-snapshot/<workspace>:<snapshot> tag");
+
+export const execSchema = z
+  .object({
+    id: containerRef.shape.id,
+    cmd: z.array(z.string().max(200_000)).min(1).max(50),
+    /** Exec-only environment: never stored in the container's config, so never committed. */
+    env: z.record(envName, z.string().max(100_000)).default({}),
+    user: startContainerSchema.shape.user,
+    workdir: absPath.optional(),
+    timeoutSec: z.number().int().min(1).max(24 * 3600).default(600),
+  })
+  .strict();
+export type Exec = z.input<typeof execSchema>;
+export const execResultSchema = z.object({ exitCode: z.number().nullable(), timedOut: z.boolean(), output: z.string() });
+export type ExecResult = z.infer<typeof execResultSchema>;
+
+export const commitSchema = z
+  .object({
+    id: containerRef.shape.id,
+    tag: snapshotTag,
+    workdir: absPath.default("/workspace"),
+    labels: z.record(z.string().regex(/^[a-z0-9.-]{1,64}$/), z.string().max(200)).default({}),
+  })
+  .strict();
+export type Commit = z.input<typeof commitSchema>;
+
 export const LAUNCHER_PROTOCOL_VERSION = 1;

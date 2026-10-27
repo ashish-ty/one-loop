@@ -1,5 +1,5 @@
 import { request } from "node:http";
-import type { ContainerState, GitOp, GitOpResult, Owner, Preflight, RemovedContainer, RunOnce, RunOnceResult, StartContainer } from "./launcher.js";
+import type { Commit, ContainerState, Exec, ExecResult, GitOp, GitOpResult, Owner, Preflight, RemovedContainer, RunOnce, RunOnceResult, StartContainer } from "./launcher.js";
 
 export class LauncherError extends Error {
   constructor(
@@ -88,6 +88,18 @@ export class LauncherClient {
   }
   reconcile(liveOwners: Owner[], minAgeSec?: number) {
     return this.call<{ removedContainers: number; removedNetworks: number }>("POST", "/v1/reconcile", { liveOwners, minAgeSec });
+  }
+  exec(spec: Exec) {
+    return this.call<ExecResult>("POST", "/v1/containers/exec", spec);
+  }
+  commit(spec: Commit) {
+    return this.call<{ imageId: string }>("POST", "/v1/images/commit", spec);
+  }
+  removeImage(tag: string) {
+    return this.call<object>("POST", "/v1/images/remove", { tag });
+  }
+  imageExists(tag: string) {
+    return this.call<{ exists: boolean }>("POST", "/v1/images/exists", { tag });
   }
   git(op: GitOp) {
     return this.call<GitOpResult>("POST", "/v1/git", op);

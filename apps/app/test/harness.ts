@@ -40,11 +40,43 @@ const idFor = (host: string, username: string) => {
   return userIds.get(key)!;
 };
 
-export async function startHarness(overrides: Partial<InstallConfig> = {}): Promise<Harness> {
+export interface HarnessOptions {
+  /** Runs an in-process launcher against host Docker, with run-base built. */
+  launcher?: boolean;
+}
+
+const RUN_BASE_TEST_IMAGE = "one-loop/run-base:test";
+
+async function startLauncher(instanceId: string): Promise<{ socket: string; stop: () => Promise<void> }> {
+  const { execFileSync } = await import("node:child_process");
+  const { resolve, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const { connectDocker, createLauncherServer, Launcher, runPreflight } = await import("@one-loop/launcher");
+  const runBaseDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../deploy/images/run-base");
+  execFileSync("docker", ["build", "-q", "-t", RUN_BASE_TEST_IMAGE, runBaseDir], { stdio: "ignore" });
+  const docker = connectDocker();
+  const launcher = new Launcher(docker, { instanceId, diskQuota: false, runBaseImage: RUN_BASE_TEST_IMAGE });
+  const socket = join(mkdtempSync(join(tmpdir(), "launcher-")), "l.sock");
+  const server = createLauncherServer(launcher, () => runPreflight(docker, { gvisorEnabled: false }));
+  await new Promise<void>((r) => server.listen(socket, r));
+  return {
+    socket,
+    stop: async () => {
+      await launcher.reconcile([], 0).catch(() => undefined);
+      for (const v of await launcher.listVolumes()) await launcher.removeVolume(v.name);
+      for (const img of await docker.listImages({ filters: { label: [`one-loop.instance=${instanceId}`] } })) await docker.getImage(img.Id).remove({ force: true }).catch(() => undefined);
+      await new Promise<void>((r) => server.close(() => r()));
+    },
+  };
+}
+
+export async function startHarness(overrides: Partial<InstallConfig> = {}, options: HarnessOptions = {}): Promise<Harness> {
   const db: TestPostgres = await startPostgres();
   const pool = new pg.Pool({ connectionString: db.url });
   await runMigrations(pool);
-  const fake = await startFakeGitHost();
+  const fake = await startFakeGitHost(options.launcher ? { host: "0.0.0.0", publicHost: "host.docker.internal" } : {});
+  const instanceId = `t${Math.random().toString(36).slice(2, 10)}`;
+  const launcher = options.launcher ? await startLauncher(instanceId) : null;
   const web = mkdtempSync(join(tmpdir(), "web-"));
   writeFileSync(join(web, "index.html"), "<!doctype html><title>one-loop</title>");
 
@@ -58,6 +90,9 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}): Prom
     github: { appId: fake.github.config.appId, appSlug: fake.github.config.appSlug, clientId: "x", clientSecretFile: "x", privateKeyFile: "x", apiUrl: fake.github.config.apiUrl, webUrl: fake.github.config.webUrl },
     gitlab: { baseUrl: fake.gitlab.config.baseUrl, clientId: "x", clientSecretFile: "x" },
     testMode: true,
+    instanceId,
+    runBaseImage: RUN_BASE_TEST_IMAGE,
+    ...(launcher ? { launcherSocket: launcher.socket } : {}),
     ...overrides,
   });
   if (!parsed.ok) throw new Error(parsed.errors.join("; "));
@@ -66,6 +101,7 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}): Prom
     github: createGitHubProvider({ ...fake.github.config }),
     gitlab: createGitLabProvider({ ...fake.gitlab.config }),
   });
+  await deps.jobs.start();
   const app = await buildServer({ webRoot: web, checkDatabase: async () => true, api: deps });
 
   async function loginRaw(host: "github" | "gitlab", username: string): Promise<LightMyRequestResponse> {
@@ -104,6 +140,8 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}): Prom
     member,
     stop: async () => {
       await app.close();
+      await deps.jobs.stop();
+      await launcher?.stop();
       await pool.end();
       await fake.stop();
       await db.stop();

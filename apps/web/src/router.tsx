@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { createRootRoute, createRoute, createRouter, Navigate, Outlet } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, Navigate, Outlet, useParams } from "@tanstack/react-router";
 import { api, ApiError, setCsrfToken, type Me } from "./api.js";
 import { AdminLayout } from "./pages/admin/AdminLayout.js";
 import { Audit } from "./pages/admin/Audit.js";
@@ -9,6 +9,8 @@ import { Repositories } from "./pages/admin/Repositories.js";
 import { Login } from "./pages/Login.js";
 import { Placeholder } from "./pages/Placeholder.js";
 import { Shell } from "./shell/Shell.js";
+import { WorkspacePage } from "./pages/workspaces/WorkspacePage.js";
+import { WorkspacesList } from "./pages/workspaces/WorkspacesList.js";
 
 export function useMe() {
   return useQuery({
@@ -44,6 +46,11 @@ const adminRoute = createRoute({ getParentRoute: () => appRoute, path: "/admin",
 const adminPage = <P extends string>(path: P, component: () => React.ReactNode) => createRoute({ getParentRoute: () => adminRoute, path, component });
 const adminSoon = <P extends string>(path: P) => adminPage(path, () => <div className="empty muted">Nothing here yet.</div>);
 
+function WorkspaceRoute() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  return <WorkspacePage key={id} id={id} />;
+}
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   appRoute.addChildren([
@@ -55,7 +62,9 @@ const routeTree = rootRoute.addChildren([
     page("/maps", "Maps"),
     page("/loops", "Loops"),
     page("/environments", "Environments"),
-    page("/workspaces", "Workspaces"),
+    createRoute({ getParentRoute: () => appRoute, path: "/workspaces", component: WorkspacesList }),
+    createRoute({ getParentRoute: () => appRoute, path: "/workspaces/new", component: () => <WorkspacePage id={null} /> }),
+    createRoute({ getParentRoute: () => appRoute, path: "/workspaces/$id", component: WorkspaceRoute }),
     adminRoute.addChildren([
       adminPage("/", () => <Navigate to="/admin/members" />),
       adminPage("/members", Members),

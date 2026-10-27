@@ -5,6 +5,8 @@ import type { LauncherClient } from "@one-loop/protocol";
 import type { InstallConfig } from "./config.js";
 import type { Cipher } from "./crypto.js";
 import type { DomainEvents } from "./events.js";
+import type { Jobs } from "./jobs.js";
+import type { SnapshotBuilder } from "./workspaces/builder.js";
 import type { MemberCredentials } from "./members/credentials.js";
 import type { RepoCredentials } from "./repositories/credentials.js";
 import type { SecretsStore } from "./secrets/store.js";
@@ -21,6 +23,8 @@ export interface AppDeps {
   memberCredentials: MemberCredentials;
   repoCredentials: RepoCredentials;
   launcher: LauncherClient;
+  jobs: Jobs;
+  snapshots: SnapshotBuilder;
 }
 
 export function publicUrl(config: InstallConfig): string {

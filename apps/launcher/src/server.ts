@@ -1,8 +1,11 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { z, ZodError } from "zod";
 import {
+  commitSchema,
   containerRef,
+  execSchema,
   gitOpSchema,
+  snapshotTag,
   networkName,
   ownerSchema,
   reconcileSchema,
@@ -96,6 +99,13 @@ export function createLauncherServer(launcher: Launcher, preflight: () => Promis
       return launcher.reconcile(liveOwners, minAgeSec);
     },
     "POST /v1/git": (b) => launcher.git(gitOpSchema.parse(b)),
+    "POST /v1/containers/exec": (b) => launcher.exec(execSchema.parse(b)),
+    "POST /v1/images/commit": (b) => launcher.commit(commitSchema.parse(b)),
+    "POST /v1/images/remove": async (b) => {
+      await launcher.removeImage(z.object({ tag: snapshotTag }).strict().parse(b).tag);
+      return {};
+    },
+    "POST /v1/images/exists": async (b) => ({ exists: await launcher.imageExists(z.object({ tag: snapshotTag }).strict().parse(b).tag) }),
     "GET /v1/preflight": () => preflight(),
     "GET /v1/health": async () => ({ ok: true }),
   };

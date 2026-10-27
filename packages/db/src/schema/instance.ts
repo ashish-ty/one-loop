@@ -13,4 +13,7 @@ export const instanceSettings = pgTable("instance_settings", {
   grillingCostCapUsd: doublePrecision("grilling_cost_cap_usd").notNull().default(3),
   grillingTimeCapMinutes: integer("grilling_time_cap_minutes").notNull().default(30),
   webToolsEnabled: boolean("web_tools_enabled").notNull().default(true),
+  /** Allocatable capacity for Runs; null means the host minus headroom for one-loop. */
+  runCpus: doublePrecision("run_cpus"),
+  runMemoryMb: integer("run_memory_mb"),
 });

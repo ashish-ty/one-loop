@@ -25,6 +25,8 @@ const installConfigSchema = z
     webRoot: z.string().min(1).default("/opt/one-loop/web"),
     launcherSocket: z.string().min(1).default("/var/run/one-loop/launcher.sock"),
     gatewayHost: z.string().min(1).default("host.docker.internal"),
+    /** The release's run-base image: every Snapshot builds on it, and the git helper runs it. */
+    runBaseImage: z.string().min(1).default("ghcr.io/ashish-ty/one-loop/run-base:dev"),
     instanceId: z.string().regex(/^[a-z0-9-]{1,32}$/).default("one-loop"),
     firstAdmin: z.object({ host: z.enum(["github", "gitlab"]), username: z.string().min(1) }),
     portPool: z

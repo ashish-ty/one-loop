@@ -1,7 +1,10 @@
 import type Docker from "dockerode";
 import {
   startContainerSchema,
+  type Commit,
   type ContainerState,
+  type Exec,
+  type ExecResult,
   type GitOpParsed,
   type GitOpResult,
   type Owner,
@@ -193,6 +196,85 @@ export class Launcher {
     }
     const removed = await this.remove(id);
     return { ...removed, timedOut };
+  }
+
+  /** Runs a command in a running one-loop container, as a non-root user, with an exec-only env. */
+  async exec(spec: Required<Pick<Exec, "id" | "cmd" | "env" | "user" | "timeoutSec">> & Pick<Exec, "workdir">): Promise<ExecResult> {
+    const info = await this.ours(spec.id);
+    if (!info.State.Running) throw new NotFoundError(`container ${spec.id} isn't running`);
+    const container = this.docker.getContainer(spec.id);
+    const exec = await container.exec({
+      Cmd: spec.cmd,
+      Env: Object.entries(spec.env).map(([k, v]) => `${k}=${v}`),
+      User: spec.user,
+      WorkingDir: spec.workdir,
+      Privileged: false,
+      AttachStdout: true,
+      AttachStderr: true,
+    });
+    const stream = await exec.start({ hijack: false, stdin: false });
+    const chunks: Buffer[] = [];
+    let timedOut = false;
+    const done = new Promise<void>((resolve) => {
+      stream.on("data", (c: Buffer) => chunks.push(c));
+      stream.on("end", () => resolve());
+      stream.on("close", () => resolve());
+      stream.on("error", () => resolve());
+    });
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        resolve();
+      }, spec.timeoutSec * 1000);
+    });
+    await Promise.race([done, timeout]);
+    clearTimeout(timer);
+    if (timedOut) {
+      // Exec processes can't be killed through the API; kill it by its pid from a second exec.
+      const pid = (await exec.inspect()).Pid;
+      if (pid) {
+        const killer = await container.exec({ Cmd: ["kill", "-9", String(pid)], User: spec.user, Privileged: false }).catch(() => null);
+        await killer?.start({ Detach: true }).catch(() => undefined);
+      }
+      stream.destroy();
+    }
+    const out = demux(Buffer.concat(chunks));
+    const exitCode = timedOut ? null : ((await exec.inspect()).ExitCode ?? null);
+    return { exitCode, timedOut, output: out.length > MAX_LOG_BYTES ? out.slice(-MAX_LOG_BYTES) : out };
+  }
+
+  /** Commits a one-loop container as a Snapshot image. Tmpfs mounts and exec env are never included. */
+  async commit(spec: Required<Pick<Commit, "id" | "tag" | "workdir" | "labels">>): Promise<{ imageId: string }> {
+    await this.ours(spec.id);
+    const [repo, tag] = spec.tag.split(":");
+    const res = (await this.docker.getContainer(spec.id).commit({
+      repo,
+      tag,
+      pause: true,
+      changes: [`WORKDIR ${spec.workdir}`, "USER 1000:1000", ...Object.entries({ ...spec.labels, [LABEL.instance]: this.ctx.instanceId }).map(([k, v]) => `LABEL ${k}=${JSON.stringify(v)}`)],
+    })) as { Id: string };
+    return { imageId: res.Id };
+  }
+
+  async removeImage(tag: string): Promise<void> {
+    let labels: Record<string, string> | undefined;
+    try {
+      labels = (await this.docker.getImage(tag).inspect()).Config.Labels ?? {};
+    } catch {
+      return; // already gone
+    }
+    if (labels[LABEL.instance] !== this.ctx.instanceId) throw new NotFoundError(`no one-loop image ${tag}`);
+    await this.docker.getImage(tag).remove({ force: true });
+  }
+
+  async imageExists(tag: string): Promise<boolean> {
+    try {
+      await this.docker.getImage(tag).inspect();
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**

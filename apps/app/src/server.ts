@@ -1,24 +1,33 @@
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
+import { authPlugin } from "./auth/plugin.js";
+import { authRoutes } from "./auth/routes.js";
+import type { AppDeps } from "./context.js";
 
 export interface ServerDeps {
   webRoot: string;
   checkDatabase: () => Promise<boolean>;
   logger?: boolean;
+  api?: AppDeps;
 }
 
 export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
-  const app = Fastify({ logger: deps.logger ?? false });
+  const app = Fastify({ logger: deps.logger ?? false, trustProxy: true });
 
   app.get("/healthz", async (_req, reply) => {
     const dbOk = await deps.checkDatabase().catch(() => false);
     return reply.code(dbOk ? 200 : 503).send({ status: dbOk ? "ok" : "database unreachable" });
   });
 
+  if (deps.api) {
+    await app.register(authPlugin, deps.api);
+    await app.register(async (scope) => authRoutes(scope, deps.api!));
+  }
+
   await app.register(fastifyStatic, { root: deps.webRoot, wildcard: false });
 
   app.setNotFoundHandler((req, reply) => {
-    if (req.url.startsWith("/api/") || req.method !== "GET") {
+    if (req.url.startsWith("/api/") || req.url.startsWith("/auth/") || req.method !== "GET") {
       return reply.code(404).send({ error: "not_found" });
     }
     return reply.sendFile("index.html");

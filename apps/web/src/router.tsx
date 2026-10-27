@@ -1,0 +1,60 @@
+import { useQuery } from "@tanstack/react-query";
+import { createRootRoute, createRoute, createRouter, Navigate, Outlet } from "@tanstack/react-router";
+import { api, ApiError, setCsrfToken, type Me } from "./api.js";
+import { Login } from "./pages/Login.js";
+import { Placeholder } from "./pages/Placeholder.js";
+import { Shell } from "./shell/Shell.js";
+
+export function useMe() {
+  return useQuery({
+    queryKey: ["me"],
+    queryFn: async () => {
+      const me = await api<Me>("/api/me");
+      setCsrfToken(me.csrfToken);
+      return me;
+    },
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
+function Authed() {
+  const me = useMe();
+  if (me.isPending) return <div className="screen muted">Loading…</div>;
+  if (me.error) {
+    if (me.error instanceof ApiError && me.error.status === 401) return <Navigate to="/login" />;
+    return <div className="screen c-warn">Couldn't reach one-loop: {me.error.message}</div>;
+  }
+  return <Shell me={me.data} />;
+}
+
+const rootRoute = createRootRoute({ component: () => <Outlet /> });
+const loginRoute = createRoute({ getParentRoute: () => rootRoute, path: "/login", component: Login });
+export const appRoute = createRoute({ getParentRoute: () => rootRoute, id: "app", component: Authed });
+
+const page = <P extends string>(path: P, title: string) =>
+  createRoute({ getParentRoute: () => appRoute, path, component: () => <Placeholder title={title} /> });
+
+const routeTree = rootRoute.addChildren([
+  loginRoute,
+  appRoute.addChildren([
+    page("/", "My work"),
+    page("/raise", "Raise"),
+    page("/inbox", "Inbox"),
+    page("/runs", "Runs"),
+    page("/conversations", "Conversations"),
+    page("/maps", "Maps"),
+    page("/loops", "Loops"),
+    page("/environments", "Environments"),
+    page("/workspaces", "Workspaces"),
+    page("/admin", "Admin"),
+  ]),
+]);
+
+export const router = createRouter({ routeTree });
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof router;
+  }
+}

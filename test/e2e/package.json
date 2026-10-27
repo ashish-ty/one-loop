@@ -3,10 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": { "test": "playwright test", "typecheck": "tsc --noEmit", "lint": "eslint tests *.ts" },
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint tests *.ts"
+  },
   "devDependencies": {
     "@one-loop/test-support": "workspace:*",
     "@playwright/test": "^1.49.1",
-    "yaml": "^2.6.1"
+    "yaml": "^2.6.1",
+    "@one-loop/fake-git-host": "workspace:*"
   }
 }

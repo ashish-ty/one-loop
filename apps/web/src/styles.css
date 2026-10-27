@@ -28,11 +28,8 @@ textarea { resize: vertical; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .chips button { border-radius: 99px; background: var(--accent-soft); border-color: transparent; color: var(--accent); }
 .ico { display: inline-block; width: 16px; text-align: center; }
-#app { height: 100%; }
+#root { height: 100%; }
 
-/* Prototype switcher: deliberately not part of any design. */
-  display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 99px;
-  background: #111; color: #fff; box-shadow: 0 6px 24px rgba(0,0,0,.35); font-size: 13px; white-space: nowrap; }
 a { color: var(--accent); cursor: pointer; text-decoration: none; }
 h1 { font-size: 20px; margin: 4px 0 10px; } h2 { font-size: 16px; margin: 0 0 8px; }
 .small { font-size: 12px; } .pad { padding: 8px 0; } .grow { flex: 1; } .wide { width: 100%; }
@@ -44,3 +41,11 @@ td { padding: 8px 10px; border-top: 1px solid var(--line); vertical-align: top; 
 td.mono { white-space: nowrap; }
 .click { cursor: pointer; } tr.click:hover, .click:hover { background: #fafaf7; }
 .screen { padding: 20px 28px 80px; max-width: 1100px; } .screen.narrow { max-width: 760px; }
+
+/* App additions */
+.a-rail a { text-decoration: none; }
+.a-rail .raise-btn { margin-bottom: 10px; }
+.rail-me { border-top: 1px solid var(--line); padding: 8px; display: grid; gap: 4px; }
+.role { text-transform: capitalize; }
+.login { min-height: 100%; display: grid; place-items: center; }
+.login-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 28px 32px; width: min(420px, 92vw); }

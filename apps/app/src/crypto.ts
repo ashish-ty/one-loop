@@ -1,0 +1,38 @@
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+
+export interface Cipher {
+  encrypt(plain: string): string;
+  decrypt(sealed: string): string;
+}
+
+const VERSION = "v1";
+
+/** AES-256-GCM under the master key. Output: `v1:<iv>:<tag>:<ciphertext>`, base64url parts. */
+export function createCipher(masterKey: Buffer): Cipher {
+  if (masterKey.length !== 32) throw new Error("the master key must be exactly 32 bytes");
+  return {
+    encrypt(plain) {
+      const iv = randomBytes(12);
+      const c = createCipheriv("aes-256-gcm", masterKey, iv);
+      const body = Buffer.concat([c.update(plain, "utf8"), c.final()]);
+      return [VERSION, iv.toString("base64url"), c.getAuthTag().toString("base64url"), body.toString("base64url")].join(":");
+    },
+    decrypt(sealed) {
+      const [version, iv, tag, body] = sealed.split(":");
+      if (version !== VERSION || !iv || !tag || body === undefined) throw new Error("not a sealed value");
+      const d = createDecipheriv("aes-256-gcm", masterKey, Buffer.from(iv, "base64url"));
+      d.setAuthTag(Buffer.from(tag, "base64url"));
+      return Buffer.concat([d.update(Buffer.from(body, "base64url")), d.final()]).toString("utf8");
+    },
+  };
+}
+
+/** Reads the master key file: 32 raw bytes, or 64 hex / 44 base64 characters. */
+export function parseMasterKey(contents: Buffer): Buffer {
+  if (contents.length === 32) return contents;
+  const text = contents.toString("utf8").trim();
+  if (/^[0-9a-f]{64}$/i.test(text)) return Buffer.from(text, "hex");
+  const b64 = Buffer.from(text, "base64");
+  if (b64.length === 32) return b64;
+  throw new Error("the master key file must hold 32 bytes (raw, hex or base64)");
+}

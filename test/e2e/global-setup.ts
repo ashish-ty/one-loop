@@ -4,9 +4,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
+import { startFakeGitHost } from "@one-loop/fake-git-host";
 import { startPostgres } from "@one-loop/test-support";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+export const APP_PORT = 18080;
+export const FAKE_PORT = 18090;
 
 async function waitFor(url: string, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -21,35 +24,46 @@ async function waitFor(url: string, timeoutMs: number): Promise<void> {
   throw new Error(`${url} did not come up`);
 }
 
-/** Starts Postgres and the built app as a host process (the host network, as in production). */
+/**
+ * Starts Postgres, the fake git host and the built app as a host process (the
+ * host network, as in production). Tests seed the fake through its control API.
+ */
 export default async function globalSetup(): Promise<() => Promise<void>> {
   const db = await startPostgres();
+  const fake = await startFakeGitHost({ port: FAKE_PORT });
   const dir = mkdtempSync(join(tmpdir(), "one-loop-e2e-"));
   writeFileSync(join(dir, "master.key"), Buffer.alloc(32, 7));
-  writeFileSync(join(dir, "secret"), "e2e-client-secret");
+  writeFileSync(join(dir, "gh-secret"), fake.github.clientSecret);
+  writeFileSync(join(dir, "gh-key.pem"), fake.github.privateKeyPem);
+  writeFileSync(join(dir, "gl-secret"), fake.gitlab.clientSecret);
+  const gh = fake.github.config;
   const config = {
     appDomain: "one-loop.localhost",
     previewDomain: "preview.oneloop.test",
+    publicUrl: `http://127.0.0.1:${APP_PORT}`,
     tls: { mode: "off" },
-    listen: { host: "127.0.0.1", port: 18080 },
+    listen: { host: "127.0.0.1", port: APP_PORT },
     databaseUrl: db.url,
     masterKeyFile: join(dir, "master.key"),
     dataDir: join(dir, "data"),
     webRoot: join(root, "apps/web/dist"),
     firstAdmin: { host: "github", username: "first-admin" },
     portPool: { from: 21000, to: 21099 },
-    github: { appId: "1", appSlug: "e2e", clientId: "e2e", clientSecretFile: join(dir, "secret"), privateKeyFile: join(dir, "secret") },
+    github: { appId: gh.appId, appSlug: gh.appSlug, clientId: gh.clientId, clientSecretFile: join(dir, "gh-secret"), privateKeyFile: join(dir, "gh-key.pem"), apiUrl: gh.apiUrl, webUrl: gh.webUrl },
+    gitlab: { baseUrl: fake.gitlab.config.baseUrl, clientId: fake.gitlab.config.clientId, clientSecretFile: join(dir, "gl-secret") },
     testMode: true,
   };
   const configPath = join(dir, "one-loop.yaml");
   writeFileSync(configPath, stringify(config));
+  process.env.ONE_LOOP_E2E_DB = db.url;
   const app: ChildProcess = spawn("node", [join(root, "apps/app/dist/main.js")], {
     env: { ...process.env, ONE_LOOP_CONFIG: configPath },
     stdio: "inherit",
   });
-  await waitFor("http://127.0.0.1:18080/healthz", 30_000);
+  await waitFor(`http://127.0.0.1:${APP_PORT}/healthz`, 30_000);
   return async () => {
     app.kill("SIGTERM");
+    await fake.stop();
     await db.stop();
   };
 }

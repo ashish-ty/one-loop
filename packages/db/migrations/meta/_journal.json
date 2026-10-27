@@ -43,6 +43,13 @@
       "when": 1793132134205,
       "tag": "0005_workspaces",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1793132811023,
+      "tag": "0006_loops",
+      "breakpoints": true
     }
   ]
 }

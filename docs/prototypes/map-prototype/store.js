@@ -10,7 +10,7 @@ function initialState() {
     ui: {
       A: { sheet: null },
       B: { screen: 'board', tid: null },
-      C: { sel: 'T3' },
+      C: { sel: 'T3', panel: true },
     },
     map: structuredClone(SEED_MAP),
     tickets: structuredClone(SEED_TICKETS),
@@ -203,7 +203,8 @@ setInterval(() => { if (state.sim.auto) tick(); }, 2500);
 
 const ACTIONS = {
   set: (s, arg, el) => { const [v, key] = arg.split(':'); s.ui[v][key] = el.dataset.val === 'null' ? null : el.dataset.val; },
-  openTicket: (s, arg) => { const [v, id] = arg.split(':'); if (v === 'A') s.ui.A.sheet = id; if (v === 'B') { s.ui.B.screen = 'ticket'; s.ui.B.tid = id; } if (v === 'C') s.ui.C.sel = id; },
+  openTicket: (s, arg) => { const [v, id] = arg.split(':'); if (v === 'A') s.ui.A.sheet = id; if (v === 'B') { s.ui.B.screen = 'ticket'; s.ui.B.tid = id; } if (v === 'C') { s.ui.C.sel = id; s.ui.C.panel = true; } },
+  togglePanel: (s) => { s.ui.C.panel = !s.ui.C.panel; },
   claim: (s, id) => claim(s, id),
   release: (s, id) => release(s, id),
   answer: (s, arg, el) => answer(s, arg, el.dataset.val || readInput(`ans-${arg}`)),

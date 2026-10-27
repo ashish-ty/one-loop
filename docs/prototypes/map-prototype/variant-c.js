@@ -1,6 +1,7 @@
 // PROTOTYPE — Variant C, "Graph": the Map drawn as its blocking graph, running left to right into
 // the Destination node, with the fog as dashed clouds beside it. Click a node to work it in the side
-// panel; click the Destination to see the Briefs. Raised Runs appear as nodes past the Destination.
+// panel, which hides for a clear view of the graph and reopens from its button or any node click;
+// click the Destination to see the Briefs. Raised Runs appear as nodes past the Destination.
 
 VARIANTS.C = {
   name: 'Graph',
@@ -9,7 +10,8 @@ VARIANTS.C = {
     const sel = s.ui.C.sel;
     return `
     <style>
-      .vc { display: grid; grid-template-columns: 1fr 400px; height: 100%; }
+      .vc { display: grid; grid-template-columns: 1fr 400px; height: 100%; } .vc.closed { grid-template-columns: 1fr; }
+      .vc-open { position: fixed; top: 10px; right: 14px; z-index: 5; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
       .vc-canvas { position: relative; overflow: auto; background: radial-gradient(#ddd 1px, transparent 1px) 0 0/18px 18px; }
       .vc-hdr { position: sticky; top: 0; left: 0; padding: 10px 16px; background: rgba(246,246,244,.92); border-bottom: 1px solid var(--line); z-index: 2; }
       .vc-node { position: absolute; width: 200px; min-height: 64px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 7px 9px; cursor: pointer; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
@@ -23,7 +25,7 @@ VARIANTS.C = {
       .vc-legend span { margin-right: 10px; }
     </style>
     <div class="shell">${shellNav('Maps')}
-    <div class="vc">
+    <div class="vc ${s.ui.C.panel ? '' : 'closed'}">
       <div class="vc-canvas" data-scroll="C-canvas">
         <div class="vc-hdr"><b>${e(s.map.title)}</b> <span class="pill">${s.map.state}</span>
           <span class="muted small vc-legend"> · <span>▭ blue edge = ready</span><span>grey = blocked</span><span>green = resolved</span><span>orange line = still blocking</span></span></div>
@@ -32,7 +34,8 @@ VARIANTS.C = {
           ${g.nodes}
         </div>
       </div>
-      <div class="vc-panel" data-scroll="C-panel">${panelC(s, sel)}</div>
+      ${s.ui.C.panel ? `<div class="vc-panel" data-scroll="C-panel"><div class="row" style="justify-content:flex-end"><button class="ghost small" ${act('togglePanel')} title="Hide details for a clear view of the graph">Hide ⇥</button></div>${panelC(s, sel)}</div>`
+        : `<button class="vc-open" ${act('togglePanel')}>⇤ Details${sel && sel !== 'DEST' ? `: ${e(tk(s, sel).title)}` : ''}</button>`}
     </div></div>`;
   },
 };
@@ -75,7 +78,7 @@ function layoutC(s) {
       ${t.research && t.status === 'open' ? `<span class="pill ${t.research.state}">${t.research.runId} ${t.research.state}</span>` : ''}
     </div>`;
   }).join('');
-  nodes += `<div class="vc-node dest ${sel === 'DEST' ? 'on' : ''}" style="left:${dx}px;top:${PAD}px" ${act('set', 'C:sel')} data-val="DEST">
+  nodes += `<div class="vc-node dest ${sel === 'DEST' ? 'on' : ''}" style="left:${dx}px;top:${PAD}px" ${act('openTicket', 'C:DEST')}>
     <b>◎ Destination</b><div class="muted small">${openCount(s) ? `${openCount(s)} Tickets to go` : s.map.state === 'Open' ? 'Ready for Briefs' : `${s.briefs.length} Briefs`}</div></div>`;
   nodes += s.map.fog.map((f, i) => `<div class="vc-node fog" style="left:${dx}px;top:${PAD + (i + 1) * GY}px" title="Not yet specified">☁ ${e(f.text.split(':')[0].split('.')[0])}</div>`).join('');
   nodes += runs.map((b) => `<div class="vc-node run" style="left:${pos[b.id].x}px;top:${pos[b.id].y}px"><b>${b.runId}</b> <span class="pill Queued">${b.runState}</span><div class="small">${e(b.title)}</div></div>`).join('');

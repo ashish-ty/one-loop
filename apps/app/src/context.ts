@@ -5,7 +5,9 @@ import type { LauncherClient } from "@one-loop/protocol";
 import type { InstallConfig } from "./config.js";
 import type { Cipher } from "./crypto.js";
 import type { DomainEvents } from "./events.js";
+import type { Gateway } from "./gateway/gateway.js";
 import type { Jobs } from "./jobs.js";
+import type { TokenStore } from "./tokens.js";
 import type { SnapshotBuilder } from "./workspaces/builder.js";
 import type { MemberCredentials } from "./members/credentials.js";
 import type { RepoCredentials } from "./repositories/credentials.js";
@@ -25,8 +27,15 @@ export interface AppDeps {
   launcher: LauncherClient;
   jobs: Jobs;
   snapshots: SnapshotBuilder;
+  tokens: TokenStore;
+  gateway: Gateway;
 }
 
 export function publicUrl(config: InstallConfig): string {
   return (config.publicUrl ?? `https://${config.appDomain}`).replace(/\/$/, "");
+}
+
+/** Where a runner in a Run container dials the gateway: host-gateway, on the app's port. */
+export function gatewayUrl(config: InstallConfig): string {
+  return `ws://${config.gatewayHost}:${config.listen.port}/gateway`;
 }

@@ -35,6 +35,8 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     }
   }
 
+  if (deps.api) deps.api.gateway.attach(app.server);
+
   await app.register(fastifyStatic, { root: deps.webRoot, wildcard: false });
 
   app.setNotFoundHandler((req, reply) => {

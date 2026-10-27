@@ -25,12 +25,15 @@
     "@one-loop/git-providers": "workspace:*",
     "fastify-plugin": "^5.0.1",
     "@one-loop/protocol": "workspace:*",
-    "pg-boss": "^10.1.5"
+    "pg-boss": "^10.1.5",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
     "@one-loop/test-support": "workspace:*",
     "@types/pg": "^8.11.10",
     "@one-loop/fake-git-host": "workspace:*",
-    "@one-loop/launcher": "workspace:*"
+    "@one-loop/launcher": "workspace:*",
+    "@types/ws": "^8.5.13",
+    "@one-loop/runner": "workspace:*"
   }
 }

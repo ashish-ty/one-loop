@@ -27,7 +27,7 @@ export function buildCreateOptions(spec: StartContainerParsed, ctx: TemplateCont
     Cmd: spec.cmd,
     Entrypoint: spec.entrypoint,
     Env: Object.entries(spec.env).map(([k, v]) => `${k}=${v}`),
-    User: spec.user,
+    User: spec.uidSplit ? "0:0" : spec.user,
     WorkingDir: spec.workdir,
     ExposedPorts: spec.ports.length ? exposed : undefined,
     Labels: {
@@ -39,6 +39,7 @@ export function buildCreateOptions(spec: StartContainerParsed, ctx: TemplateCont
     HostConfig: {
       Privileged: false,
       CapDrop: ["ALL"],
+      CapAdd: spec.uidSplit ? ["SETUID", "SETGID"] : undefined,
       SecurityOpt: ["no-new-privileges:true"],
       AutoRemove: false,
       Init: true,

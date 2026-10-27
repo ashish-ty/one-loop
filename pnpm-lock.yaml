@@ -68,6 +68,9 @@ importers:
       pg-boss:
         specifier: ^10.1.5
         version: 10.4.2
+      ws:
+        specifier: ^8.18.0
+        version: 8.22.0
       yaml:
         specifier: ^2.6.1
         version: 2.9.1
@@ -81,12 +84,18 @@ importers:
       '@one-loop/launcher':
         specifier: workspace:*
         version: link:../launcher
+      '@one-loop/runner':
+        specifier: workspace:*
+        version: link:../runner
       '@one-loop/test-support':
         specifier: workspace:*
         version: link:../../test/support
       '@types/pg':
         specifier: ^8.11.10
         version: 8.23.1
+      '@types/ws':
+        specifier: ^8.5.13
+        version: 8.18.2
 
   apps/launcher:
     dependencies:
@@ -109,6 +118,22 @@ importers:
       '@types/dockerode':
         specifier: ^3.3.32
         version: 3.3.47
+
+  apps/runner:
+    dependencies:
+      '@one-loop/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      ws:
+        specifier: ^8.18.0
+        version: 8.22.0
+      zod:
+        specifier: ^3.24.1
+        version: 3.25.76
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.5.13
+        version: 8.18.2
 
   apps/web:
     dependencies:
@@ -1389,6 +1414,9 @@ packages:
 
   '@types/ssh2@1.15.6':
     resolution: {integrity: sha512-oGdxhBqcRTwSTKFm+9EiKzkNVYRLEFkcW44lhguvBalGJbWfGnDt/ezwSUZc+SF9m9bMc3VyklNAtp7zICjS5w==}
+
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
   '@typescript-eslint/eslint-plugin@8.72.1':
     resolution: {integrity: sha512-5CokTWXpmbylfFabsbvHC0CAw3XLaGnoa+nFJX5FR592h/LoZsENUE6p/rg5xvkKrFEXz6pYmgI29AgXc2N3BQ==}
@@ -4162,6 +4190,10 @@ snapshots:
   '@types/ssh2@1.15.6':
     dependencies:
       '@types/node': 18.19.130
+
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 22.20.5
 
   '@typescript-eslint/eslint-plugin@8.72.1(@typescript-eslint/parser@8.72.1(eslint@9.39.5)(typescript@5.9.3))(eslint@9.39.5)(typescript@5.9.3)':
     dependencies:

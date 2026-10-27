@@ -12,7 +12,7 @@ import { LauncherClient } from "@one-loop/protocol";
 import { connectDocker, createLauncherServer, Launcher, runPreflight } from "../src/index.js";
 
 const RUN_BASE = "one-loop/run-base:test";
-const runBaseDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../deploy/images/run-base");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const docker = connectDocker();
 const instanceId = `g${randomBytes(4).toString("hex")}`;
 let server: Server;
@@ -20,7 +20,7 @@ let client: LauncherClient;
 let fake: FakeGitHost;
 
 beforeAll(async () => {
-  execFileSync("docker", ["build", "-q", "-t", RUN_BASE, runBaseDir], { stdio: "ignore" });
+  execFileSync("docker", ["build", "-q", "-t", RUN_BASE, "-f", "deploy/images/run-base/Dockerfile", "."], { cwd: root, stdio: "ignore" });
   fake = await startFakeGitHost({ host: "0.0.0.0", publicHost: "host.docker.internal" });
   const launcher = new Launcher(docker, { instanceId, diskQuota: false, runBaseImage: RUN_BASE });
   const socket = join(mkdtempSync(join(tmpdir(), "launcher-")), "l.sock");

@@ -11,11 +11,15 @@ import { MemberCredentials } from "./members/credentials.js";
 import { RepoCredentials } from "./repositories/credentials.js";
 import { SecretsStore } from "./secrets/store.js";
 import { SnapshotBuilder } from "./workspaces/builder.js";
+import { Gateway } from "./gateway/gateway.js";
+import { DbEventSink } from "./gateway/sink.js";
+import { TokenStore } from "./tokens.js";
 
 /** Wires the services every API route shares. One place, for main.ts and the test harness alike. */
 export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher, providers: Partial<Record<GitHost, GitProvider>>): AppDeps {
   const db = createDb(pool);
   const secrets = new SecretsStore(db, cipher);
+  const tokens = new TokenStore(db);
   const deps = {
     config,
     pool,
@@ -28,6 +32,8 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
     repoCredentials: new RepoCredentials(db, secrets, providers.gitlab),
     launcher: new LauncherClient(config.launcherSocket),
     jobs: new Jobs(config.databaseUrl),
+    tokens,
+    gateway: new Gateway(tokens, new DbEventSink(db)),
   } as AppDeps;
   deps.snapshots = new SnapshotBuilder(deps);
   return deps;

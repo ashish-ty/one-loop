@@ -55,6 +55,15 @@ describe("buildCreateOptions", () => {
     expect(noQuota.HostConfig?.StorageOpt).toBeUndefined();
   });
 
+  it("starts uid-split containers as root holding only SETUID and SETGID", () => {
+    const split = buildCreateOptions({ ...base, uidSplit: true }, { instanceId: "acme", diskQuota: false });
+    expect(split.User).toBe("0:0");
+    expect(split.HostConfig?.CapDrop).toEqual(["ALL"]);
+    expect(split.HostConfig?.CapAdd).toEqual(["SETUID", "SETGID"]);
+    expect(split.HostConfig?.SecurityOpt).toContain("no-new-privileges:true");
+    expect(split.HostConfig?.Privileged).toBe(false);
+  });
+
   it("adds host-gateway only when asked", () => {
     expect(opts.HostConfig?.ExtraHosts).toBeUndefined();
     const gw = buildCreateOptions({ ...base, hostGateway: true }, { instanceId: "acme", diskQuota: false });

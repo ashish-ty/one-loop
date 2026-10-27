@@ -45,6 +45,12 @@ export const startContainerSchema = z.object({
   /** Published on loopback only. */
   ports: z.array(z.object({ container: z.number().int().min(1).max(65535), host: z.number().int().min(1024).max(65535) })).max(20).default([]),
   isolation: z.enum(["runc", "gvisor"]).default("runc"),
+  /**
+   * Run and Grilling containers: start as root with only SETUID and SETGID, so the
+   * entrypoint can drop to the runner's uid at once and start the Harness as another
+   * uid that can't read the runner's gateway token (ADR 0030). Nothing else runs as root.
+   */
+  uidSplit: z.boolean().default(false),
   /** Lets a Run container dial the app's gateway and model proxy on the host. */
   hostGateway: z.boolean().default(false),
 })

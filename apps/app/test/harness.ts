@@ -52,8 +52,8 @@ async function startLauncher(instanceId: string): Promise<{ socket: string; stop
   const { resolve, dirname } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
   const { connectDocker, createLauncherServer, Launcher, runPreflight } = await import("@one-loop/launcher");
-  const runBaseDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../deploy/images/run-base");
-  execFileSync("docker", ["build", "-q", "-t", RUN_BASE_TEST_IMAGE, runBaseDir], { stdio: "ignore" });
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+  execFileSync("docker", ["build", "-q", "-t", RUN_BASE_TEST_IMAGE, "-f", "deploy/images/run-base/Dockerfile", "."], { cwd: root, stdio: "ignore" });
   const docker = connectDocker();
   const launcher = new Launcher(docker, { instanceId, diskQuota: false, runBaseImage: RUN_BASE_TEST_IMAGE });
   const socket = join(mkdtempSync(join(tmpdir(), "launcher-")), "l.sock");

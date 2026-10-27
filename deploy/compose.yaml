@@ -58,7 +58,7 @@ services:
   # Not a service: built and pulled with the others so Snapshots and the git helper can use it.
   run-base:
     image: ${ONE_LOOP_REGISTRY:-ghcr.io/ashish-ty/one-loop}/run-base:${ONE_LOOP_VERSION:-dev}
-    build: { context: images/run-base }
+    build: { context: .., dockerfile: deploy/images/run-base/Dockerfile }
     profiles: ["images"]
 
 volumes:

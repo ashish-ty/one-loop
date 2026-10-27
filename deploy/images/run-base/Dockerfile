@@ -15,8 +15,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates jq curl tini util-linux \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --uid 1001 --user-group --no-create-home --home-dir /opt/one-loop/runner-home runner \
- && mkdir -p /workspace /opt/one-loop/runner-home /run/one-loop \
- && chown node:node /workspace \
+ && mkdir -p /workspace /home/agent /opt/one-loop/runner-home /run/one-loop \
+ && chown node:node /workspace /home/agent \
  && chown runner:runner /opt/one-loop/runner-home
 COPY --from=build /out /opt/one-loop/runner
 COPY deploy/images/run-base/git-helper.sh deploy/images/run-base/runner-entry.sh /opt/one-loop/

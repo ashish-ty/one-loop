@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import type { Owner } from "@one-loop/protocol";
 import { agentEnv, spawnAgent } from "./agent-process.js";
+import { TurnExecutor } from "./executor.js";
 import { GatewayClient } from "./gateway-client.js";
 
 export const RUNNER_VERSION = process.env.ONE_LOOP_RUNNER_VERSION ?? "dev";
@@ -45,14 +46,36 @@ async function main(): Promise<void> {
     console.error(`gateway refused this runner: ${reason}`);
     process.exit(2);
   });
+  const executor = new TurnExecutor({
+    emit: (kind, payload) => void client.emit(kind, payload),
+    spawn: spawnAgent,
+    launch: {
+      proxyUrl: process.env.ONE_LOOP_PROXY_URL ?? "",
+      proxyToken: process.env.ONE_LOOP_PROXY_TOKEN ?? "",
+      home: process.env.ONE_LOOP_AGENT_HOME ?? "/home/agent",
+      webToolsAllowed: process.env.ONE_LOOP_WEB_TOOLS !== "0",
+    },
+  });
+  await executor.start();
   client.onControl(async (p) => {
-    if (p.op === "ping") return { pong: true };
-    if (p.op === "shutdown") {
-      await client.flush().catch(() => undefined);
-      setImmediate(() => process.exit(0));
-      return { ok: true };
+    switch (p.op) {
+      case "ping":
+        return { pong: true, busy: executor.busy };
+      case "prompt":
+      case "resume":
+        return executor.prompt(p.turn as never);
+      case "cancel":
+        return executor.cancel();
+      case "shutdown":
+        await executor.cancel();
+        await executor.idle().catch(() => undefined);
+        await client.flush().catch(() => undefined);
+        await executor.stop();
+        setImmediate(() => process.exit(0));
+        return { ok: true };
+      default:
+        throw new Error(`${p.op} isn't available yet`);
     }
-    throw new Error(`${p.op} isn't available yet`);
   });
   client.start();
   client.emit("runner_started", { runnerVersion: RUNNER_VERSION });

@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { startFakeGitHost } from "@one-loop/fake-git-host";
-import { startPostgres } from "@one-loop/test-support";
+import { buildTestRunBase, startPostgres } from "@one-loop/test-support";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const APP_PORT = 18080;
@@ -34,7 +34,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const fake = await startFakeGitHost({ port: FAKE_PORT, host: "0.0.0.0", publicHost: "host.docker.internal" });
   const dir = mkdtempSync(join(tmpdir(), "one-loop-e2e-"));
   const instanceId = `e2e${Date.now().toString(36)}`;
-  execFileSync("docker", ["build", "-q", "-t", RUN_BASE, "-f", "deploy/images/run-base/Dockerfile", "."], { cwd: root, stdio: "ignore" });
+  buildTestRunBase();
   const launcherSocket = join(dir, "launcher.sock");
   const launcher: ChildProcess = spawn("node", [join(root, "apps/launcher/dist/main.js")], {
     env: { ...process.env, LAUNCHER_SOCKET: launcherSocket, ONE_LOOP_INSTANCE_ID: instanceId, ONE_LOOP_RUN_BASE_IMAGE: RUN_BASE },

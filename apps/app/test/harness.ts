@@ -6,7 +6,7 @@ import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import { runMigrations } from "@one-loop/db";
 import { startFakeGitHost, type FakeGitHost } from "@one-loop/fake-git-host";
 import { createGitHubProvider, createGitLabProvider } from "@one-loop/git-providers";
-import { startPostgres, type TestPostgres } from "@one-loop/test-support";
+import { buildTestRunBase, startPostgres, type TestPostgres } from "@one-loop/test-support";
 import { parseInstallConfig, type InstallConfig } from "../src/config.js";
 import type { AppDeps } from "../src/context.js";
 import { createCipher } from "../src/crypto.js";
@@ -48,12 +48,8 @@ export interface HarnessOptions {
 const RUN_BASE_TEST_IMAGE = "one-loop/run-base:test";
 
 async function startLauncher(instanceId: string): Promise<{ socket: string; stop: () => Promise<void> }> {
-  const { execFileSync } = await import("node:child_process");
-  const { resolve, dirname } = await import("node:path");
-  const { fileURLToPath } = await import("node:url");
   const { connectDocker, createLauncherServer, Launcher, runPreflight } = await import("@one-loop/launcher");
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-  execFileSync("docker", ["build", "-q", "-t", RUN_BASE_TEST_IMAGE, "-f", "deploy/images/run-base/Dockerfile", "."], { cwd: root, stdio: "ignore" });
+  buildTestRunBase();
   const docker = connectDocker();
   const launcher = new Launcher(docker, { instanceId, diskQuota: false, runBaseImage: RUN_BASE_TEST_IMAGE });
   const socket = join(mkdtempSync(join(tmpdir(), "launcher-")), "l.sock");

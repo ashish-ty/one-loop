@@ -15,3 +15,4 @@ export async function startPostgres(): Promise<TestPostgres> {
     },
   };
 }
+export { buildTestRunBase, REPO_ROOT, RUN_BASE_TEST_IMAGE } from "./images.js";

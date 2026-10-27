@@ -3,16 +3,15 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startFakeGitHost, type FakeGitHost } from "@one-loop/fake-git-host";
+import { buildTestRunBase } from "@one-loop/test-support";
 import { createGitHubProvider, createGitLabProvider, type GitCredential, type GitProvider, type RepoRef } from "@one-loop/git-providers";
 import { LauncherClient } from "@one-loop/protocol";
 import { connectDocker, createLauncherServer, Launcher, runPreflight } from "../src/index.js";
 
 const RUN_BASE = "one-loop/run-base:test";
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const docker = connectDocker();
 const instanceId = `g${randomBytes(4).toString("hex")}`;
 let server: Server;
@@ -20,7 +19,7 @@ let client: LauncherClient;
 let fake: FakeGitHost;
 
 beforeAll(async () => {
-  execFileSync("docker", ["build", "-q", "-t", RUN_BASE, "-f", "deploy/images/run-base/Dockerfile", "."], { cwd: root, stdio: "ignore" });
+  buildTestRunBase();
   fake = await startFakeGitHost({ host: "0.0.0.0", publicHost: "host.docker.internal" });
   const launcher = new Launcher(docker, { instanceId, diskQuota: false, runBaseImage: RUN_BASE });
   const socket = join(mkdtempSync(join(tmpdir(), "launcher-")), "l.sock");

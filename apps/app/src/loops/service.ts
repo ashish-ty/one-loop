@@ -49,10 +49,10 @@ export async function appendVersion(tx: Tx | Db, loopId: string, definition: Loo
   return row!;
 }
 
-export async function createLoop(db: Db, home: "starter" | "catalog" | "personal", definition: LoopDefinition, savedBy: string | null, ownerId: string | null, copiedFromVersionId?: string): Promise<{ loop: LoopRow; version: LoopVersionRow }> {
+export async function createLoop(db: Db, home: "starter" | "catalog" | "personal", definition: LoopDefinition, savedBy: string | null, ownerId: string | null, copiedFromVersionId?: string, note?: string): Promise<{ loop: LoopRow; version: LoopVersionRow }> {
   return db.transaction(async (tx) => {
     const [loop] = await tx.insert(schema.loops).values({ name: definition.name, home, ownerId, copiedFromVersionId }).returning();
-    const version = await appendVersion(tx, loop!.id, definition, savedBy);
+    const version = await appendVersion(tx, loop!.id, definition, savedBy, note);
     return { loop: { ...loop!, latestVersion: version.version }, version };
   });
 }

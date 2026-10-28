@@ -75,7 +75,12 @@ export function LoopsList() {
     <div className="screen">
       <div className="row between">
         <h1>Loops</h1>
-        {builder && <ImportYaml />}
+        <div className="row">
+          <Link to="/loops/new">
+            <button className="primary">New Loop</button>
+          </Link>
+          {builder && <ImportYaml />}
+        </div>
       </div>
       {SECTIONS.map((s) => {
         const items = list.data?.loops.filter((l) => l.home === s.home) ?? [];

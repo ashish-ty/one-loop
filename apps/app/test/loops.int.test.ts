@@ -143,3 +143,29 @@ describe("Starter Loops", () => {
     expect(adminList[0]).toMatchObject({ name: "Do a task", home: "starter" });
   });
 });
+
+describe("Loop builder rules", () => {
+  const save = (who: Session, home: "personal" | "catalog", def: Record<string, unknown>) => h.app.inject({ method: "POST", url: "/api/loops", ...as(who), payload: { home, definition: def } });
+
+  it("leaves the Grilling setting to Builders and Admins", async () => {
+    expect((await save(alice, "personal", loop("Alice asks", { grilling: "required" }))).statusCode).toBe(403);
+    const mine = await save(alice, "personal", loop("Alice plain"));
+    expect(mine.statusCode).toBe(201);
+    const change = await h.app.inject({ method: "POST", url: `/api/loops/${mine.json().id}/versions`, ...as(alice), payload: { definition: loop("Alice plain", { grilling: "off" }) } });
+    expect(change.statusCode).toBe(403);
+    const same = await h.app.inject({ method: "POST", url: `/api/loops/${mine.json().id}/versions`, ...as(alice), payload: { definition: loop("Alice plain", { description: "v2" }) } });
+    expect(same.statusCode).toBe(200);
+    expect((await save(builder, "catalog", loop("Builder asks", { grilling: "required" }))).statusCode).toBe(201);
+  });
+
+  it("copies a Loop into a draft noted with where it came from", async () => {
+    const src = await save(builder, "catalog", loop("Copy source"));
+    const copy = await h.app.inject({ method: "POST", url: `/api/loops/${src.json().id}/copy`, ...as(alice), payload: { home: "personal" } });
+    expect(copy.statusCode).toBe(201);
+    const page = (await h.app.inject({ method: "GET", url: `/api/loops/${copy.json().id}`, ...as(alice) })).json();
+    expect(page.copiedFrom).toMatchObject({ name: "Copy source", version: 1 });
+    expect(page.versions[0]).toMatchObject({ note: "Copied from Copy source v1", savedByUsername: "alice", runsPinned: 0 });
+    expect((await h.app.inject({ method: "POST", url: `/api/loops/${src.json().id}/copy`, ...as(alice), payload: { home: "catalog" } })).statusCode).toBe(403);
+  });
+});
+

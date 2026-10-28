@@ -9,6 +9,8 @@ import { fail, typed } from "../http.js";
 import { appendVersion, checkDefinition, createLoop, listVisible, loopResolver, nameTaken, versionsOf, visibleTo, type LoopRow } from "./service.js";
 
 const idParams = z.object({ id: z.string().uuid() });
+const DEFAULT_GRILLING = "optional";
+const GRILLING_REFUSAL = "Only Builders and Admins set a Loop's Grilling setting.";
 const versionParams = idParams.extend({ version: z.coerce.number().int().min(1) });
 
 function summary(loop: LoopRow, definition: Record<string, unknown>, savedAt: Date) {
@@ -65,11 +67,23 @@ export async function loopRoutes(app: FastifyInstance, deps: AppDeps): Promise<v
     if (!loop || !visibleTo(loop, member(req))) return fail(reply, 404, "not_found", "No such Loop.");
     const versions = await versionsOf(db, loop.id);
     const latest = versions[0]!;
+    const pinned = await db
+      .select({ versionId: schema.runs.loopVersionId, n: sql<number>`count(*)::int` })
+      .from(schema.runs)
+      .where(inArray(schema.runs.loopVersionId, versions.map((x) => x.v.id)))
+      .groupBy(schema.runs.loopVersionId);
+    const [source] = loop.copiedFromVersionId
+      ? await db
+          .select({ name: schema.loops.name, version: schema.loopVersions.version, loopId: schema.loops.id })
+          .from(schema.loopVersions)
+          .innerJoin(schema.loops, eq(schema.loops.id, schema.loopVersions.loopId))
+          .where(eq(schema.loopVersions.id, loop.copiedFromVersionId))
+      : [];
     return {
       loop: summary(loop, latest.v.definition, latest.v.savedAt),
       definition: latest.v.definition,
-      copiedFrom: loop.copiedFromVersionId,
-      versions: versions.map((x) => ({ version: x.v.version, savedByUsername: x.savedByUsername ?? "one-loop", savedAt: x.v.savedAt, runsPinned: 0 })),
+      copiedFrom: source ? { loopId: source.loopId, name: source.name, version: source.version } : null,
+      versions: versions.map((x) => ({ version: x.v.version, savedByUsername: x.savedByUsername ?? "one-loop", savedAt: x.v.savedAt, note: x.v.note, runsPinned: pinned.find((p) => p.versionId === x.v.id)?.n ?? 0 })),
     };
   });
 
@@ -86,6 +100,7 @@ export async function loopRoutes(app: FastifyInstance, deps: AppDeps): Promise<v
     if (req.body.home === "catalog" && !can(me.role, "loop.publish")) return fail(reply, 403, "forbidden", "Only Builders and Admins publish to the Catalog.");
     const checked = await checkDefinition(db, req.body.definition);
     if (!checked.definition || checked.errors.length) return reply.code(400).send({ error: "invalid_loop", message: checked.errors.join(" "), errors: checked.errors });
+    if (!can(me.role, "loop.setGrilling") && checked.definition.grilling !== DEFAULT_GRILLING) return fail(reply, 403, "forbidden", GRILLING_REFUSAL);
     if (await nameTaken(db, checked.definition.name, req.body.home, me.id)) return fail(reply, 409, "name_taken", `A Loop named ${checked.definition.name} already exists there.`);
     const { loop, version } = await createLoop(db, req.body.home, checked.definition, me.id, req.body.home === "personal" ? me.id : null);
     await audit(db, { actorId: me.id, action: "loop.created", recordType: "loop", recordId: loop.id, details: { name: loop.name, home: loop.home, version: version.version } });
@@ -102,7 +117,7 @@ export async function loopRoutes(app: FastifyInstance, deps: AppDeps): Promise<v
     const def = version!.definition as unknown as LoopDefinition;
     let name = `${loop.name} (copy)`;
     for (let n = 2; await nameTaken(db, name, req.body.home, me.id); n++) name = `${loop.name} (copy ${n})`;
-    const { loop: copy } = await createLoop(db, req.body.home, { ...def, name }, me.id, req.body.home === "personal" ? me.id : null, version!.id);
+    const { loop: copy } = await createLoop(db, req.body.home, { ...def, name }, me.id, req.body.home === "personal" ? me.id : null, version!.id, `Copied from ${loop.name} v${version!.version}`);
     await audit(db, { actorId: me.id, action: "loop.copied", recordType: "loop", recordId: copy.id, details: { from: loop.id, version: version!.version, name } });
     return reply.code(201).send({ id: copy.id, name });
   });
@@ -116,6 +131,10 @@ export async function loopRoutes(app: FastifyInstance, deps: AppDeps): Promise<v
     const checked = await checkDefinition(db, req.body.definition);
     if (!checked.definition || checked.errors.length) return reply.code(400).send({ error: "invalid_loop", message: checked.errors.join(" "), errors: checked.errors });
     const def = checked.definition;
+    if (!can(me.role, "loop.setGrilling")) {
+      const before = (await loadVersion(loop.id, loop.latestVersion))?.definition as { grilling?: string } | undefined;
+      if (def.grilling !== (before?.grilling ?? DEFAULT_GRILLING)) return fail(reply, 403, "forbidden", GRILLING_REFUSAL);
+    }
     if (await nameTaken(db, def.name, loop.home, loop.ownerId, loop.id)) return fail(reply, 409, "name_taken", `A Loop named ${def.name} already exists there.`);
     const version = await db.transaction((tx) => appendVersion(tx, loop.id, def, me.id));
     await audit(db, { actorId: me.id, action: "loop.saved", recordType: "loop", recordId: loop.id, details: { name: def.name, version: version.version } });

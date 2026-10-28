@@ -4,6 +4,7 @@ import { api, ApiError, setCsrfToken, type Me } from "./api.js";
 import { AdminLayout } from "./pages/admin/AdminLayout.js";
 import { Audit } from "./pages/admin/Audit.js";
 import { Capacity } from "./pages/admin/Capacity.js";
+import { LoopBuilder } from "./pages/loops/builder/LoopBuilder.js";
 import { ConversationPage } from "./pages/conversations/ConversationPage.js";
 import { ConversationsList } from "./pages/conversations/ConversationsList.js";
 import { RunsControl } from "./pages/admin/RunsControl.js";
@@ -66,6 +67,11 @@ function LoopRoute() {
   return <LoopPage key={id} id={id} />;
 }
 
+function LoopBuilderRoute() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  return <LoopBuilder key={id} id={id} />;
+}
+
 function RaiseRoute() {
   const search = useSearch({ strict: false }) as { loop?: string };
   return <RaiseStart key={search.loop ?? "free"} pinnedLoopId={search.loop} />;
@@ -99,7 +105,9 @@ const routeTree = rootRoute.addChildren([
     createRoute({ getParentRoute: () => appRoute, path: "/conversations/$id", component: ConversationRoute }),
     page("/maps", "Maps"),
     createRoute({ getParentRoute: () => appRoute, path: "/loops", component: LoopsList }),
+    createRoute({ getParentRoute: () => appRoute, path: "/loops/new", component: () => <LoopBuilder id={null} /> }),
     createRoute({ getParentRoute: () => appRoute, path: "/loops/$id", component: LoopRoute }),
+    createRoute({ getParentRoute: () => appRoute, path: "/loops/$id/edit", component: LoopBuilderRoute }),
     page("/environments", "Environments"),
     createRoute({ getParentRoute: () => appRoute, path: "/workspaces", component: WorkspacesList }),
     createRoute({ getParentRoute: () => appRoute, path: "/workspaces/new", component: () => <WorkspacePage id={null} /> }),

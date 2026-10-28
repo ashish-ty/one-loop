@@ -4,3 +4,4 @@ export * from "./conditions.js";
 export * from "./loop.js";
 export * from "./output.js";
 export * from "./admission.js";
+export * from "./stop-rules.js";

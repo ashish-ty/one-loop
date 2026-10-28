@@ -4,7 +4,9 @@ import { aliasedTable, and, asc, desc, eq, gt, inArray, schema, type SQL } from 
 import { member } from "../auth/plugin.js";
 import type { AppDeps } from "../context.js";
 import { fail, typed } from "../http.js";
+import { effectiveLimit } from "@one-loop/domain";
 import { describeProposal } from "./approvals.js";
+import { costLimit, runningTimeLimitMs } from "./stop-rules.js";
 import { readFullPayload } from "./live.js";
 import { RaiseError, raiseRun } from "./raise.js";
 
@@ -74,11 +76,26 @@ export async function runRoutes(app: FastifyInstance, deps: AppDeps): Promise<vo
     const passes = await db.select().from(schema.passes).where(eq(schema.passes.runId, row.run.id)).orderBy(asc(schema.passes.startedAt));
     const proofs = passes.length ? await db.select().from(schema.proofResults).where(inArray(schema.proofResults.passId, passes.map((p) => p.id))).orderBy(asc(schema.proofResults.at)) : [];
     const isOwner = row.run.ownerId === member(req).id;
+    const ctx = await deps.engine.load(row.run.id);
+    const current = ctx?.steps[Math.min(row.run.stepIndex, Math.max(0, ctx.steps.length - 1))];
+    const failedHere = current ? (await db.select().from(schema.passes).where(and(eq(schema.passes.runId, row.run.id), eq(schema.passes.stepId, current.step.id)))).filter((p) => p.state === "failed").length : 0;
+    const meters = ctx
+      ? {
+          costUsd: row.run.costUsd,
+          budgetUsd: costLimit(ctx),
+          runningMs: row.run.runningMs + (row.run.runningSince ? Date.now() - row.run.runningSince.getTime() : 0),
+          runningLimitMs: effectiveLimit(await runningTimeLimitMs(deps, ctx), row.run.allowances, "time"),
+          failedProofs: failedHere,
+          maxFailedProofs: current?.repeat ? null : effectiveLimit(ctx.def.stopRules.maxFailedProofs, row.run.allowances, "failedProofs"),
+          maxPasses: current?.repeat ? effectiveLimit(Math.min(current.repeat.maxPasses, ctx.def.stopRules.maxPasses), row.run.allowances, "passes") : null,
+        }
+      : null;
     const proposals = await db.select().from(schema.proposals).where(eq(schema.proposals.runId, row.run.id)).orderBy(asc(schema.proposals.createdAt));
     const open = await deps.inbox.openForRunId(row.run.id);
     return {
       run: { ...runSummary(row.run, row.loopName, row.workspaceName, row.ownerName), outputs: row.run.outputs, inputs: row.run.inputs, errorMessage: row.run.errorMessage, isOwner, runningMs: row.run.runningMs, runningSince: row.run.runningSince },
       // The open Inbox item is the Owner's alone to see and answer.
+      meters,
       openItem: isOwner && open ? { id: open.id, kind: open.kind, payload: open.payload, expiresAt: open.expiresAt } : null,
       brief: { requestText: row.brief.requestText, decisions: row.brief.decisions, inputs: row.brief.inputs },
       definition: row.definition,

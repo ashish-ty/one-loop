@@ -47,12 +47,14 @@ describe("approve items", () => {
 
     const res = await answer(paused.openItem!.id, { decisions: { output: { approve: false, note: "Plan misses the tests" }, [lines[1]!.id]: { approve: true } } });
     expect(res.statusCode, res.body).toBe(200);
-    const ended = await w.waitFor(runId, ["failed", "done"]);
-    expect(ended.run).toMatchObject({ state: "failed", reason: "proof" });
-    expect(ended.run.errorMessage).toContain("Plan misses the tests");
-    expect((ended.proposals as Array<{ state: string }>).map((p) => p.state)).toEqual(["dropped", "dropped"]);
-    const approvalProof = ended.passes[0]!.proofs.find((p) => p.kind === "approval");
-    expect(approvalProof).toMatchObject({ ok: false });
+    // The rejection is a failed Proof: the step's Proposals go, and a new Pass gets the note as feedback.
+    await expect.poll(async () => (await w.waitFor(runId, ["paused"])).passes.length, { timeout: 120_000 }).toBe(2);
+    const again = await w.waitFor(runId, ["paused"]);
+    const firstPass = again.passes[0]!;
+    expect(firstPass.proofs.find((p) => p.kind === "approval")).toMatchObject({ ok: false });
+    expect((again.proposals as Array<{ passId: string; state: string }>).filter((p) => p.passId === firstPass.id).map((p) => p.state)).toEqual(["dropped", "dropped"]);
+    const feedback = (await w.h.pool.query("select feedback from passes where id = $1", [again.passes[1]!.id])).rows[0].feedback as string;
+    expect(feedback).toContain("Plan misses the tests");
   });
 
   it("approving every line passes the Proof, leaving the Proposals approved for one-loop to perform", async () => {

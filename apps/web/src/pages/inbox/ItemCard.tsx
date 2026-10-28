@@ -121,10 +121,57 @@ function ApproveForm({ item }: { item: InboxItem }) {
   );
 }
 
+function StopRuleForm({ item }: { item: InboxItem }) {
+  const { send, pending, error } = useAnswer(item.id);
+  return (
+    <div>
+      <p>{String(item.payload.text ?? "A Stop rule was hit")}.</p>
+      <p className="small muted">Continue grants the same allowance once more; hitting it again ends the Run.</p>
+      <div className="row">
+        <button className="primary" disabled={pending} onClick={() => send({ choice: "continue" })}>
+          Continue
+        </button>
+        <button className="danger" disabled={pending} onClick={() => send({ choice: "give_up" })}>
+          Give up
+        </button>
+      </div>
+      {error && <p className="c-warn small">{error}</p>}
+    </div>
+  );
+}
+
+function RaiseBudgetForm({ item }: { item: InboxItem }) {
+  const { send, pending, error } = useAnswer(item.id);
+  const current = Number(item.payload.budgetUsd ?? 0);
+  const [budget, setBudget] = useState(String(Math.ceil(current * 2)));
+  return (
+    <div>
+      <p>
+        The Run spent ${Number(item.payload.costUsd ?? 0).toFixed(2)} of its ${current.toFixed(2)} budget. Its session is kept; a bigger budget resumes it.
+      </p>
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send({ budgetUsd: Number(budget) });
+        }}
+      >
+        <input aria-label="New budget (USD)" type="number" min={current} step={1} value={budget} onChange={(e) => setBudget(e.target.value)} style={{ maxWidth: 140 }} />
+        <button className="primary" type="submit" disabled={pending || Number(budget) <= current}>
+          Raise budget
+        </button>
+      </form>
+      {error && <p className="c-warn small">{error}</p>}
+    </div>
+  );
+}
+
 /** Extra forms per kind register here (Approve, Raise budget, Stop rule hit, Catalog request). */
 export const ITEM_FORMS: Record<string, (props: { item: InboxItem; useAnswer: typeof useAnswer }) => JSX.Element> = {
   answer: ({ item }) => <AnswerForm item={item} />,
   approve: ({ item }) => <ApproveForm item={item} />,
+  stop_rule: ({ item }) => <StopRuleForm item={item} />,
+  raise_budget: ({ item }) => <RaiseBudgetForm item={item} />,
 };
 
 /** An Inbox item, answerable in place. The same card shows in the Inbox, on the Run page and on My work. */

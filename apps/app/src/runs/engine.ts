@@ -60,6 +60,10 @@ export class RunEngine {
   readonly failureListeners: Array<(ctx: RunCtx, pass: PassRow, feedback: string, reason: "proof" | "error") => Promise<"handled" | "continue">> = [];
   /** Once a Pass has passed, before the Run moves on: performing Gated actions. "handled" stops the Run moving on. */
   readonly onPassed: Array<(ctx: RunCtx, pass: PassRow) => Promise<"handled" | "continue">> = [];
+  /** Extra job workers slices start with the engine's. */
+  readonly workers: Array<() => Promise<void>> = [];
+  /** Stop rules' running-time check, exposed for tests. */
+  checkRunningTime: (now?: Date) => Promise<number> = async () => 0;
   /** Every runner event of a Run, for slices that track usage or Proposals. */
   readonly eventListeners: Array<(runId: string, event: RunnerEvent) => Promise<void> | void> = [];
 
@@ -78,6 +82,7 @@ export class RunEngine {
     await this.deps.jobs.schedule(QUEUES.runVolumeRetention, "17 * * * *");
     await this.deps.jobs.work(QUEUES.inboxExpiry, () => this.expireItems().then(() => undefined));
     await this.deps.jobs.schedule(QUEUES.inboxExpiry, "*/10 * * * *");
+    for (const w of this.workers) await w();
   }
 
   serial(runId: string, fn: () => Promise<void>): Promise<void> {

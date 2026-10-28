@@ -67,7 +67,12 @@ export const runs = pgTable(
     /** Running time so far, excluding time paused. */
     runningMs: bigint("running_ms", { mode: "number" }).notNull().default(0),
     runningSince: timestamp("running_since", { withTimezone: true }),
+    /** Extra allowance granted by Continue or a raised budget, and how often each Stop rule was hit. */
     allowances: jsonb("allowances").$type<Record<string, number>>().notNull().default({}),
+    /** Each Harness session's cumulative cost; costUsd is their sum. */
+    sessionCosts: jsonb("session_costs").$type<Record<string, number>>().notNull().default({}),
+    /** A Stop rule that tripped mid-turn: the turn is being cancelled and the Run will pause for it. */
+    pendingStop: jsonb("pending_stop").$type<Record<string, unknown>>(),
     /** Outputs of finished steps, by step id. */
     outputs: jsonb("outputs").$type<Record<string, Record<string, unknown>>>().notNull().default({}),
     /** Where the Run is in its Loop: the flat index of the current step. */

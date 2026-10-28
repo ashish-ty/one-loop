@@ -24,6 +24,7 @@ interface StepDef {
 interface RunPageData {
   run: RunSummary & { outputs: Record<string, unknown>; errorMessage: string | null; isOwner: boolean; runningMs: number; runningSince: string | null };
   openItem: { id: string; kind: string; payload: Record<string, unknown>; expiresAt: string | null } | null;
+  meters: { costUsd: number; budgetUsd: number; runningMs: number; runningLimitMs: number; failedProofs: number; maxFailedProofs: number | null; maxPasses: number | null } | null;
   proposals: Array<{ id: string; action: string; state: string; summary: string; result: Record<string, unknown> | null }>;
   brief: { requestText: string; decisions: string[]; inputs: Record<string, unknown> };
   definition: { steps: StepDef[]; stopRules?: { maxCostUsd?: number } };
@@ -54,6 +55,34 @@ function StepTree({ data, counts, pinned, onPin }: { data: RunPageData; counts: 
         </div>
       ))}
     </nav>
+  );
+}
+
+const minutes = (ms: number) => `${Math.round(ms / 60_000)} min`;
+
+function Meter({ label, value, max, text }: { label: string; value: number; max: number; text: string }) {
+  const pct = Math.min(100, max > 0 ? (value / max) * 100 : 0);
+  return (
+    <div className="meter" aria-label={`${label}: ${text}`}>
+      <div className="row between" style={{ margin: 0 }}>
+        <span>{label}</span>
+        <span className="small muted">{text}</span>
+      </div>
+      <div className="bar">
+        <div className={`fill ${pct >= 100 ? "full" : pct >= 80 ? "near" : ""}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function Meters({ m }: { m: NonNullable<RunPageData["meters"]> }) {
+  return (
+    <div>
+      <Meter label="Cost" value={m.costUsd} max={m.budgetUsd} text={`$${m.costUsd.toFixed(2)} of $${m.budgetUsd}`} />
+      <Meter label="Running time" value={m.runningMs} max={m.runningLimitMs} text={`${minutes(m.runningMs)} of ${minutes(m.runningLimitMs)}`} />
+      {m.maxFailedProofs !== null && <Meter label="Failed Proofs" value={m.failedProofs} max={m.maxFailedProofs} text={`${m.failedProofs} of ${m.maxFailedProofs}`} />}
+      {m.maxPasses !== null && <Meter label="Passes" value={m.failedProofs + 1} max={m.maxPasses} text={`up to ${m.maxPasses}`} />}
+    </div>
   );
 }
 
@@ -108,10 +137,7 @@ export function RunPage({ id }: { id: string }) {
             </>
           )}
           <div className="sect">Meters</div>
-          <div className="meter">
-            Cost ${run.costUsd.toFixed(2)}
-            {cost ? ` of $${cost}` : ""}
-          </div>
+          {page.data.meters ? <Meters m={page.data.meters} /> : <div className="meter">Cost ${run.costUsd.toFixed(2)}{cost ? ` of $${cost}` : ""}</div>}
           {Object.keys(run.outputs).length > 0 && (
             <>
               <div className="sect">Outputs</div>

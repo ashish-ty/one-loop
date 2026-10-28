@@ -17,11 +17,11 @@ async function createLoop(name: string, step: Record<string, unknown>): Promise<
   return res.json().id;
 }
 
-async function waitForEnd(runId: string, timeoutMs = 180_000): Promise<Record<string, unknown>> {
+async function waitForEnd(runId: string, timeoutMs = 180_000, also: string[] = []): Promise<Record<string, unknown>> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const res = (await h.app.inject({ method: "GET", url: `/api/runs/${runId}`, ...as(owner) })).json();
-    if (["done", "failed", "cancelled"].includes(res.run.state)) return res;
+    if (["done", "failed", "cancelled", ...also].includes(res.run.state)) return res;
     if (Date.now() > deadline) throw new Error(`Run still ${res.run.state}`);
     await new Promise((r) => setTimeout(r, 500));
   }
@@ -96,17 +96,18 @@ describe("raising and running a one-step Loop", () => {
     const runId = res.json().id as string;
     const branch = (done.run as { branch: string }).branch;
     expect(branch).toMatch(/^one-loop\/[0-9a-f]{6}-make-done-txt$/);
-    expect(await h.deps.launcher.list({ kind: "run", id: runId })).toEqual([]);
+    await expect.poll(() => h.deps.launcher.list({ kind: "run", id: runId }), { timeout: 20_000 }).toEqual([]);
     const vol = execFileSync("docker", ["run", "--rm", "-v", `ol-run-${runId}-ws:/w`, "alpine:3.20", "cat", "/w/site/branch.txt"], { encoding: "utf8" }).trim();
     expect(vol).toBe(branch);
     expect((await h.pool.query("select count(*)::int as n from reservations where owner_id = $1 and released_at is null", [runId])).rows[0].n).toBe(0);
   });
 
-  it("fails on a failed command Proof, keeping the Proof output", async () => {
+  it("retries a failed command Proof, then pauses at the Stop rule, keeping the Proof output", async () => {
     const loopId = await createLoop("Fails", { prompt: script([{ say: "nope" }]), proof: [{ command: "echo boom && exit 3" }] });
     const res = await h.app.inject({ method: "POST", url: "/api/runs", ...as(owner), payload: { loopId, workspaceId: wsId, requestText: "Fail please" } });
-    const done = await waitForEnd(res.json().id);
-    expect(done.run).toMatchObject({ state: "failed", reason: "proof" });
+    const done = await waitForEnd(res.json().id, 180_000, ["paused"]);
+    expect(done.run).toMatchObject({ state: "paused", reason: "inbox" });
+    expect((done.passes as unknown[]).length).toBe(2);
     const proof = (done.passes as Array<{ proofs: Array<{ ok: boolean; output: string; reasons: string[] }> }>)[0]!.proofs[0]!;
     expect(proof.ok).toBe(false);
     expect(proof.output).toContain("boom");

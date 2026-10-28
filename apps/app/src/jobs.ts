@@ -6,6 +6,7 @@ export const QUEUES = {
   runStart: "run-start",
   runVolumeRetention: "run-volume-retention",
   inboxExpiry: "inbox-expiry",
+  runWatchdog: "run-watchdog",
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

@@ -46,6 +46,16 @@ function describeEvent(e: RunEvent): { text: string; tone: "ok" | "bad" | "info"
       return { text: p.ok ? "Checked out the Run's branch" : "Checkout failed", tone: p.ok ? "info" : "bad" };
     case "start_steps":
       return { text: p.ok ? "Start steps passed" : "Start steps failed", tone: p.ok ? "info" : "bad" };
+    case "judge_started":
+      return { text: `Judge ${Number(p.index ?? 0) + 1} started: ${String(p.criteria ?? "").split("\n")[0]}`, tone: "info" };
+    case "judge_verdict": {
+      const reasons = (p.reasons as string[] | undefined) ?? [];
+      return { text: `Judge ${p.ok ? "passed" : "failed"}${reasons.length ? `: ${reasons.join("; ")}` : ""}`, tone: p.ok ? "ok" : "bad" };
+    }
+    case "proposal_performed":
+      return { text: `Performed ${String(p.action).replace(/_/g, " ")}`, tone: "ok" };
+    case "proposal_failed":
+      return { text: `${String(p.action).replace(/_/g, " ")} failed: ${String(p.error)}`, tone: "bad" };
     case "usage_update": {
       const cost = (p.update as { cost?: { amount: number } } | undefined)?.cost?.amount;
       return { text: cost !== undefined ? `Cost so far $${cost.toFixed(4)}` : "Usage update", tone: "info" };

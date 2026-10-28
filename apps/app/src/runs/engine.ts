@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { evaluateCondition, flattenSteps, loopDefinitionSchema, parseCondition, type FlatStep, type LoopDefinition } from "@one-loop/domain";
+import { evaluateCondition, flattenSteps, loopDefinitionSchema, parseCondition, type FlatStep, type LoopDefinition, type Step } from "@one-loop/domain";
 import { and, eq, inArray, isNull, lt, schema, sql } from "@one-loop/db";
 import type { Owner, RunnerEvent, TurnEnded, TurnSpec } from "@one-loop/protocol";
 import type { AppDeps } from "../context.js";
@@ -20,6 +20,17 @@ import { feedbackFrom, runDeterministicProofs, type ProofOutcome } from "./proof
 
 export type RunRow = typeof schema.runs.$inferSelect;
 export type PassRow = typeof schema.passes.$inferSelect;
+
+/** A turn that isn't the step's own: a Judge's, in a fresh read-only session of its own. */
+export interface SideTurn {
+  step: Step;
+  sessionKey: string;
+  model: string | null;
+}
+
+/** Side sessions' keys start with this; their turns never change the Pass's session or output. */
+export const SIDE_SESSION = "judge:";
+export const isSideSession = (key: string | undefined) => Boolean(key?.startsWith(SIDE_SESSION));
 type EndState = "done" | "failed" | "cancelled";
 
 export const VOLUME_RETENTION_DAYS = 7;
@@ -60,7 +71,7 @@ export class RunEngine {
   /** Slices that need a say when a turn ends (Stop rules, interrupts). */
   readonly turnEndListeners: Array<(ctx: RunCtx, pass: PassRow, t: TurnEnded) => Promise<"handled" | "continue">> = [];
   /** Asked before each turn is sent; one that handles it (pause-all) keeps the turn for later. */
-  readonly beforeTurnListeners: Array<(ctx: RunCtx, pass: PassRow, prompt: string, resumeSessionId: string | null) => Promise<"handled" | "continue">> = [];
+  readonly beforeTurnListeners: Array<(ctx: RunCtx, pass: PassRow, prompt: string, resumeSessionId: string | null, side?: SideTurn) => Promise<"handled" | "continue">> = [];
   /** Stop rules decide what a failed Pass leads to. */
   readonly failureListeners: Array<(ctx: RunCtx, pass: PassRow, feedback: string, reason: "proof" | "error") => Promise<"handled" | "continue">> = [];
   /** Once a Pass has passed, before the Run moves on: performing Gated actions. "handled" stops the Run moving on. */
@@ -177,7 +188,7 @@ export class RunEngine {
       if (!pass) return this.advance(run.id);
       if (resume.kind === "continue") return this.runTurn(fresh, pass, resume.text, pass.sessionId);
       if (resume.kind === "rejected") return this.failPass(fresh, pass, [], resume.feedback, "proof");
-      return this.evaluateResumed(fresh, pass);
+      return this.continueEvaluation(fresh, pass);
     });
   }
 
@@ -221,17 +232,21 @@ export class RunEngine {
   }
 
   /** Sends one prompt turn of a Pass to the runner. A Pass may take several turns (an answer continues it). */
-  async runTurn(ctx: RunCtx, pass: PassRow, prompt: string, resumeSessionId: string | null): Promise<void> {
-    for (const l of this.beforeTurnListeners) if ((await l(ctx, pass, prompt, resumeSessionId)) === "handled") return;
+  async runTurn(ctx: RunCtx, pass: PassRow, prompt: string, resumeSessionId: string | null, side?: SideTurn): Promise<void> {
+    for (const l of this.beforeTurnListeners) if ((await l(ctx, pass, prompt, resumeSessionId, side)) === "handled") return;
     let text = prompt;
     const { run, def } = ctx;
-    const { step, repeat } = pass.stepId === SETUP_REPAIR ? { step: repairStep(ctx), repeat: undefined } : ctx.steps[run.stepIndex]!;
+    const { step, repeat } = side ? { step: side.step, repeat: undefined } : pass.stepId === SETUP_REPAIR ? { step: repairStep(ctx), repeat: undefined } : ctx.steps[run.stepIndex]!;
     const settings = await getSettings(this.deps.db);
     const repos = await runRepos(this.deps, ctx.ws.id);
     const turnNo = pass.turnId ? Number(pass.turnId.split(".")[1] ?? 0) + 1 : 1;
     const turnId = `${pass.id}.${turnNo}`;
-    // Waiting Steering notes go to this turn, in order, exactly as written.
+    // Waiting Steering notes go to this turn, in order, exactly as written; never to a Judge.
     const notes = await this.deps.db.transaction(async (tx) => {
+      if (side) {
+        await tx.update(schema.passes).set({ turnId }).where(eq(schema.passes.id, pass.id));
+        return [];
+      }
       await tx.update(schema.passes).set({ turnId }).where(eq(schema.passes.id, pass.id));
       const waiting = await tx
         .update(schema.steeringNotes)
@@ -245,16 +260,16 @@ export class RunEngine {
     if (notes.length) text = `${text}\n\n# Steering notes from the Run's Owner\n${notes.map((n) => n.text).join("\n\n")}`;
     const turn: TurnSpec = {
       turnId,
-      sessionKey: repeat ? `repeat:${repeat.until}` : `step:${step.id}:${pass.number}`,
+      sessionKey: side?.sessionKey ?? (repeat ? `repeat:${repeat.until}` : `step:${step.id}:${pass.number}`),
       resumeSessionId,
       harness: (repeat?.harness ?? step.harness ?? def.harness ?? settings.defaultHarness) as string,
-      model: repeat?.model ?? step.model ?? def.model ?? settings.defaultModel,
+      model: side?.model ?? repeat?.model ?? step.model ?? def.model ?? settings.defaultModel,
       cwd: workdirFor(repos.map((r) => r.dir)),
       text,
       outputFields: step.output,
       gated: step.gated as Array<Record<string, unknown>>,
       askMember: step.askMember ?? def.askMember,
-      tools: step.tools,
+      tools: side ? { ...step.tools, readOnly: true } : step.tools,
       webAccess: step.webAccess && settings.webToolsEnabled,
       maxBudgetUsd: def.stopRules.maxCostUsd,
     };
@@ -285,8 +300,10 @@ export class RunEngine {
     const passId = t.turnId.split(".")[0]!;
     const [pass] = await this.deps.db.select().from(schema.passes).where(eq(schema.passes.id, passId));
     if (!pass || pass.state !== "running" || pass.turnId !== t.turnId) return;
-    await this.deps.db.update(schema.passes).set({ sessionId: t.sessionId ?? pass.sessionId, output: t.output ?? pass.output }).where(eq(schema.passes.id, pass.id));
-    const fresh = { ...pass, sessionId: t.sessionId ?? pass.sessionId, output: t.output ?? pass.output };
+    // A side turn (a Judge) has its own session and output; the Pass keeps the step's.
+    const own = !isSideSession(t.sessionKey);
+    if (own) await this.deps.db.update(schema.passes).set({ sessionId: t.sessionId ?? pass.sessionId, output: t.output ?? pass.output }).where(eq(schema.passes.id, pass.id));
+    const fresh = own ? { ...pass, sessionId: t.sessionId ?? pass.sessionId, output: t.output ?? pass.output } : pass;
     for (const l of this.turnEndListeners) if ((await l(ctx, fresh, t)) === "handled") return;
     if (t.stopReason === "error" || t.error) return this.failPass(ctx, fresh, [], `The Harness failed: ${t.error ?? "unknown error"}`, "error");
     if (t.stopReason === "cancelled") return;
@@ -317,8 +334,8 @@ export class RunEngine {
     await this.passPass(ctx, pass, t.output);
   }
 
-  /** After a pause for approval, the pending Proofs are re-checked by the hooks. */
-  private async evaluateResumed(ctx: RunCtx, pass: PassRow): Promise<void> {
+  /** After a pause for approval, or a Judge's pass, the pending Proofs are re-checked by the hooks. */
+  async continueEvaluation(ctx: RunCtx, pass: PassRow): Promise<void> {
     const t: TurnEnded = { turnId: pass.turnId ?? "", sessionKey: "", sessionId: pass.sessionId, stopReason: "end_turn", error: null, output: pass.output, outputError: null, nudged: false, proposals: [], question: null, costUsd: null };
     for (const hook of this.afterProofs) if ((await hook(ctx, pass, t)) === "handled") return;
     await this.passPass(ctx, pass, pass.output);

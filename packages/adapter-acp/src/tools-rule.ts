@@ -9,6 +9,16 @@ const GATED_COMMANDS: Array<[RegExp, string]> = [
   [/\b(?:kubectl\s+(?:apply|delete|rollout)|helm\s+(?:install|upgrade)|terraform\s+apply|flyctl?\s+deploy|vercel\s+deploy|docker\s+(?:compose\s+)?(?:push|up|run))\b/, "deploy commands"],
 ];
 
+/** Shell commands a read-only session may run: one of these, with no redirection or chaining. */
+const READ_ONLY_COMMAND = /^\s*(?:git\s+(?:diff|log|show|status|blame|ls-files|rev-parse)|cat|ls|rg|grep|head|tail|wc|tree|pwd|file|stat|find(?![^|]*\s-(?:delete|exec|execdir|ok|fprint)))\b[^><;&`]*$/;
+const EDIT_KINDS = new Set(["edit", "delete", "move"]);
+const EDIT_TOOL = /^(?:edit|write|multi_?edit|notebook_?edit|patch|str_replace)/i;
+
+function readOnlyCommand(command: string): boolean {
+  if (/\$\(/.test(command)) return false;
+  return command.split("|").every((part) => READ_ONLY_COMMAND.test(part));
+}
+
 const WEB_TOOL = /^(web_?fetch|web_?search|fetch|webfetch|websearch)$/i;
 
 export interface ToolCallInfo {
@@ -47,6 +57,10 @@ export function decide(rule: ToolsRule, call: ToolCallInfo, opts: { webAccess: b
   const described = describeToolCall(call);
   const command = described.startsWith("Bash(") ? described.slice(5, -1) : null;
   if (command) for (const [re, label] of GATED_COMMANDS) if (re.test(command)) return { allow: false, reason: `${label} is a Gated action: propose it instead, and one-loop will perform it` };
+  if (rule.readOnly) {
+    if (EDIT_KINDS.has(call.kind ?? "") || EDIT_TOOL.test(call.name ?? "") || EDIT_TOOL.test(call.title)) return { allow: false, reason: "this session is read-only" };
+    if (command !== null && !readOnlyCommand(command)) return { allow: false, reason: "this session is read-only: only read-only commands may run" };
+  }
   const isWeb = call.kind === "fetch" || WEB_TOOL.test(call.name ?? "") || WEB_TOOL.test(call.title.replace(/\s+/g, "_")) || WEB_TOOL.test(call.title.replace(/\s+/g, ""));
   if (isWeb && !opts.webAccess) return { allow: false, reason: "web access is off for this step" };
   if (matches(rule.deny, described)) return { allow: false, reason: "denied by the step's tools rule" };

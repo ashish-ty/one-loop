@@ -6,7 +6,7 @@ import { InboxError, type InboxRow } from "../inbox/service.js";
 import { getSettings } from "../instance/settings.js";
 import { QUEUES } from "../jobs.js";
 import { runOwner } from "./container.js";
-import type { PassRow, ResumeAction, RunCtx, RunEngine, RunRow } from "./engine.js";
+import { isSideSession, type PassRow, type ResumeAction, type RunCtx, type RunEngine, type RunRow } from "./engine.js";
 import { appendRunEvent } from "./events.js";
 
 const RULE_TEXT: Record<StopRule, string> = {
@@ -132,8 +132,10 @@ export function registerStopRules(deps: AppDeps, engine: RunEngine): void {
 
   // Cost: each session reports its cumulative cost; the Run's cost is their sum.
   engine.eventListeners.push(async (runId: string, event: RunnerEvent) => {
-    const p = (event.payload ?? {}) as { turnId?: string; sessionId?: string; update?: { cost?: { amount: number } } };
+    const p = (event.payload ?? {}) as { turnId?: string; sessionId?: string; sessionKey?: string; update?: { cost?: { amount: number } } };
     if (event.kind === "turn_started" && p.turnId && p.sessionId) {
+      // A Judge's session is its own; the Pass keeps the step's.
+      if (isSideSession(p.sessionKey)) return;
       // Turn ids are "<pass id>.<n>"; anything else isn't a Run's turn.
       const passId = p.turnId.split(".")[0]!;
       if (/^[0-9a-f-]{36}$/i.test(passId)) await deps.db.update(schema.passes).set({ sessionId: p.sessionId }).where(eq(schema.passes.id, passId));
@@ -145,7 +147,7 @@ export function registerStopRules(deps: AppDeps, engine: RunEngine): void {
       const ctx = await engine.load(runId);
       if (!ctx || ctx.run.state !== "running") return;
       const [pass] = await deps.db.select({ sessionId: schema.passes.sessionId }).from(schema.passes).where(eq(schema.passes.id, p.turnId!.split(".")[0]!));
-      const key = pass?.sessionId ?? p.turnId!;
+      const key = p.sessionId ?? pass?.sessionId ?? p.turnId!;
       const sessionCosts = { ...ctx.run.sessionCosts, [key]: Math.max(amount, ctx.run.sessionCosts[key] ?? 0) };
       const costUsd = Object.values(sessionCosts).reduce((a, b) => a + b, 0);
       await deps.db.transaction(async (tx) => {

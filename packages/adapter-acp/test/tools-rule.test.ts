@@ -30,4 +30,24 @@ describe("tools rule", () => {
     expect(decide(rule, { title: "Edit" }, { webAccess: false })).toMatchObject({ allow: false, reason: /not in/ });
     expect(decide(any, { title: "Edit" }, { webAccess: false }).allow).toBe(true);
   });
+
+  describe("read-only sessions", () => {
+    const ro = { allow: [], deny: [], readOnly: true };
+    const run = (command: string) => decide(ro, { title: "Run", kind: "execute", rawInput: { command } }, { webAccess: false }).allow;
+
+    it("deny edits by kind or tool name", () => {
+      expect(decide(ro, { title: "Edit src/a.ts", kind: "edit" }, { webAccess: false })).toMatchObject({ allow: false, reason: /read-only/ });
+      expect(decide(ro, { title: "Write", name: "Write" }, { webAccess: false }).allow).toBe(false);
+      expect(decide(ro, { title: "Delete x", kind: "delete" }, { webAccess: false }).allow).toBe(false);
+      expect(decide(ro, { title: "Read src/a.ts", kind: "read" }, { webAccess: false }).allow).toBe(true);
+    });
+
+    it.each(["git diff HEAD", "cat README.md", "rg -n TODO src", "git log --oneline | head -5", "find . -name '*.ts'"])("allow %s", (cmd) => {
+      expect(run(cmd)).toBe(true);
+    });
+
+    it.each(["rm -rf src", "echo x > a.txt", "cat a; touch b", "npm install", "find . -delete", "cat $(touch x)", "git checkout -- .", "sed -i s/a/b/ f"])("deny %s", (cmd) => {
+      expect(run(cmd)).toBe(false);
+    });
+  });
 });

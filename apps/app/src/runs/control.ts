@@ -4,7 +4,7 @@ import type { AppDeps } from "../context.js";
 import { getSettings, updateSettings } from "../instance/settings.js";
 import { QUEUES } from "../jobs.js";
 import { runOwner } from "./container.js";
-import type { PassRow, RunCtx, RunEngine } from "./engine.js";
+import type { PassRow, RunCtx, RunEngine, SideTurn } from "./engine.js";
 
 export const PAUSE_ALL_GRACE_MS = 5 * 60_000;
 /** Time the runner gets to cancel its turn and send its final usage and transcript. */
@@ -39,8 +39,13 @@ export function registerRunControl(deps: AppDeps, engine: RunEngine) {
   deps.queue.stopChecks.push(async () => ((await pausedAll()) ? "pause-all" : null));
 
   // A running Run pauses before its next turn starts, and that turn is sent on resume.
-  engine.beforeTurnListeners.push(async (ctx: RunCtx, pass: PassRow, prompt: string, sessionId: string | null) => {
+  engine.beforeTurnListeners.push(async (ctx: RunCtx, pass: PassRow, prompt: string, sessionId: string | null, side?: SideTurn) => {
     if (!(await pausedAll())) return "continue";
+    // A Judge starts afresh on resume, from the Proofs after the deterministic ones.
+    if (side) {
+      await engine.pause(ctx.run, "pause-all", null, { kind: "evaluate", passId: pass.id });
+      return "handled";
+    }
     if (sessionId && !pass.sessionId) await deps.db.update(schema.passes).set({ sessionId }).where(eq(schema.passes.id, pass.id));
     await engine.pause(ctx.run, "pause-all", null, { kind: "continue", passId: pass.id, text: prompt });
     return "handled";

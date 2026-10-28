@@ -134,7 +134,8 @@ export class TurnExecutor {
     for await (const e of adapter.prompt(sessionId, { text }) as AsyncIterable<AdapterEvent>) {
       if (e.type === "update") {
         if (e.update.sessionUpdate === "usage_update" && e.update.cost) result.costUsd = e.update.cost.amount;
-        this.opts.emit(e.update.sessionUpdate, { turnId, update: e.update });
+        // The session goes with each update: a Pass may have side sessions (Judges) whose costs add up separately.
+        this.opts.emit(e.update.sessionUpdate, { turnId, sessionId, update: e.update });
       } else if (e.type === "permission") {
         this.opts.emit("permission_answered", { turnId, tool: e.title, decision: e.decision, reason: e.reason });
       } else {

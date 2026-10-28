@@ -28,4 +28,17 @@ describe("groupActivity", () => {
     expect(pass.count).toBe(7);
     expect(groups[0]!.items.map((i) => (i as { text: string }).text)).toEqual(["State: running", "State: failed · proof"]);
   });
+
+  it("labels Judge verdicts and Gated actions in their Pass", () => {
+    const groups = groupActivity([
+      ev("step_started", { stepId: "write", pass: 1, passId: "p9" }),
+      ev("judge_started", { passId: "p9", index: 0, criteria: "Says hello\nmore" }),
+      ev("judge_verdict", { passId: "p9", index: 0, ok: false, reasons: ["No greeting"] }),
+      ev("proposal_failed", { proposalId: "x", action: "open_change_request", error: "Pushing failed." }),
+    ]);
+    const texts = groups.flatMap((g) => g.items.map((i) => ("text" in i ? i.text : "")));
+    expect(texts).toContain("Judge 1 started: Says hello");
+    expect(texts).toContain("Judge failed: No greeting");
+    expect(texts).toContain("open change request failed: Pushing failed.");
+  });
 });

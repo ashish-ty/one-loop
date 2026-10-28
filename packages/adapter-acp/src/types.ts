@@ -12,6 +12,8 @@ export interface CapabilityMatrix {
 export interface ToolsRule {
   allow: string[];
   deny: string[];
+  /** Judges (and Grilling): no edits, and only read-only shell commands. */
+  readOnly?: boolean;
 }
 
 export interface McpHttpServer {

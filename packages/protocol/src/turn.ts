@@ -13,7 +13,7 @@ export const turnSpecSchema = z.object({
   outputFields: z.record(z.string()).default({}),
   gated: z.array(z.record(z.unknown())).default([]),
   askMember: z.boolean().default(false),
-  tools: z.object({ allow: z.array(z.string()).default([]), deny: z.array(z.string()).default([]) }).default({}),
+  tools: z.object({ allow: z.array(z.string()).default([]), deny: z.array(z.string()).default([]), readOnly: z.boolean().default(false) }).default({}),
   webAccess: z.boolean().default(false),
   maxBudgetUsd: z.number().positive().optional(),
 });

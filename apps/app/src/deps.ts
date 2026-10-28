@@ -15,6 +15,7 @@ import { Gateway } from "./gateway/gateway.js";
 import { DbEventSink } from "./gateway/sink.js";
 import { registerRunControl } from "./runs/control.js";
 import { registerGatedActions } from "./runs/gated.js";
+import { registerJudges } from "./runs/judges.js";
 import { registerSetupRepair } from "./runs/repair.js";
 import { RunSecrets } from "./runs/secrets.js";
 import { TokenStore } from "./tokens.js";
@@ -62,6 +63,7 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
   deps.engine.attach();
   registerApprovals(deps, deps.engine);
   registerGatedActions(deps, deps.engine);
+  registerJudges(deps, deps.engine);
   registerStopRules(deps, deps.engine);
   deps.steering = registerSteering(deps, deps.engine);
   deps.runControl = registerRunControl(deps, deps.engine);

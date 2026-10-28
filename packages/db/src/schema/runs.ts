@@ -112,6 +112,8 @@ export const passes = pgTable(
     kind: text("kind").notNull().default("step"),
     sessionId: text("session_id"),
     turnId: text("turn_id"),
+    /** The Judge running for this Pass: which one, and the checkout's fingerprint before it. */
+    judge: jsonb("judge").$type<{ index: number; fingerprint: string }>(),
     feedback: text("feedback"),
     output: jsonb("output").$type<Record<string, unknown>>(),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),

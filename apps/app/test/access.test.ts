@@ -32,7 +32,7 @@ describe("routes", () => {
   it("every /api and /auth route declares who may call it", async () => {
     const web = mkdtempSync(join(tmpdir(), "web-"));
     writeFileSync(join(web, "index.html"), "x");
-    const deps = { providers: {}, events: new DomainEvents(), gateway: { attach: () => undefined }, config: { appDomain: "a.test", firstAdmin: { host: "github", username: "x" } } } as unknown as AppDeps;
+    const deps = { providers: {}, events: new DomainEvents(), gateway: { attach: () => undefined, shutdown: async () => undefined }, config: { appDomain: "a.test", firstAdmin: { host: "github", username: "x" } } } as unknown as AppDeps;
     const app = await buildServer({ webRoot: web, checkDatabase: async () => true, api: deps });
     await app.ready();
     expect(app.apiRoutes.length).toBeGreaterThan(0);

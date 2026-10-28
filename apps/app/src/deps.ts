@@ -15,6 +15,7 @@ import { Gateway } from "./gateway/gateway.js";
 import { DbEventSink } from "./gateway/sink.js";
 import { TokenStore } from "./tokens.js";
 import { ProxyMetrics } from "./proxy/proxy.js";
+import { registerApprovals } from "./runs/approvals.js";
 import { RunEngine } from "./runs/engine.js";
 import { InboxService } from "./inbox/service.js";
 import { RunEventHub } from "./runs/live.js";
@@ -47,5 +48,6 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
   deps.queue = new RunQueue(deps);
   deps.engine = new RunEngine(deps);
   deps.engine.attach();
+  registerApprovals(deps, deps.engine);
   return deps;
 }

@@ -78,9 +78,53 @@ function AnswerForm({ item }: { item: InboxItem }) {
   );
 }
 
+interface ApproveLine {
+  id: string;
+  type: "output" | "proposal";
+  summary: string;
+  detail: unknown;
+}
+
+function ApproveForm({ item }: { item: InboxItem }) {
+  const { send, pending, error } = useAnswer(item.id);
+  const lines = (item.payload.lines as ApproveLine[] | undefined) ?? [];
+  const [decisions, setDecisions] = useState<Record<string, { approve?: boolean; note?: string }>>({});
+  const set = (id: string, d: { approve?: boolean; note?: string }) => setDecisions({ ...decisions, [id]: { ...decisions[id], ...d } });
+  const ready = lines.every((l) => decisions[l.id]?.approve === true || (decisions[l.id]?.approve === false && decisions[l.id]?.note?.trim()));
+  return (
+    <div>
+      {lines.map((l) => (
+        <div key={l.id} className="approve-line">
+          <div>{l.summary}</div>
+          {l.detail !== undefined && l.detail !== null && (
+            <details>
+              <summary className="small muted">Details</summary>
+              <pre className="log">{JSON.stringify(l.detail, null, 2)}</pre>
+            </details>
+          )}
+          <div className="row">
+            <button type="button" className={decisions[l.id]?.approve === true ? "good" : ""} onClick={() => set(l.id, { approve: true })} aria-label={`Approve: ${l.summary}`}>
+              Approve
+            </button>
+            <button type="button" className={decisions[l.id]?.approve === false ? "danger on" : "danger"} onClick={() => set(l.id, { approve: false })} aria-label={`Reject: ${l.summary}`}>
+              Reject
+            </button>
+          </div>
+          {decisions[l.id]?.approve === false && <textarea aria-label="Feedback for the agent" placeholder="What should change? (required)" rows={2} value={decisions[l.id]?.note ?? ""} onChange={(e) => set(l.id, { note: e.target.value })} />}
+        </div>
+      ))}
+      <button className="primary" disabled={!ready || pending} onClick={() => send({ decisions })}>
+        Send
+      </button>
+      {error && <p className="c-warn small">{error}</p>}
+    </div>
+  );
+}
+
 /** Extra forms per kind register here (Approve, Raise budget, Stop rule hit, Catalog request). */
 export const ITEM_FORMS: Record<string, (props: { item: InboxItem; useAnswer: typeof useAnswer }) => JSX.Element> = {
   answer: ({ item }) => <AnswerForm item={item} />,
+  approve: ({ item }) => <ApproveForm item={item} />,
 };
 
 /** An Inbox item, answerable in place. The same card shows in the Inbox, on the Run page and on My work. */

@@ -140,3 +140,30 @@ export const reservations = pgTable(
   },
   (t) => [index("reservations_open").on(t.pool, t.releasedAt)],
 );
+
+/** A Harness's request for a Gated action. one-loop performs it only after the step's Proof passes (ADR 0002). */
+export const proposals = pgTable(
+  "proposals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    passId: uuid("pass_id")
+      .notNull()
+      .references(() => passes.id, { onDelete: "cascade" }),
+    action: text("action").notNull(),
+    args: jsonb("args").$type<Record<string, unknown>>().notNull().default({}),
+    /** The step's declaration: environment, hand-off target and mapping. */
+    declaration: jsonb("declaration").$type<Record<string, unknown>>().notNull().default({}),
+    needsYes: boolean("needs_yes").notNull(),
+    /** recorded, approved, rejected, performed, dropped, failed. */
+    state: text("state").notNull().default("recorded"),
+    note: text("note"),
+    result: jsonb("result").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    performedAt: timestamp("performed_at", { withTimezone: true }),
+  },
+  (t) => [index("proposals_run").on(t.runId)],
+);

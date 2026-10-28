@@ -24,6 +24,7 @@ interface StepDef {
 interface RunPageData {
   run: RunSummary & { outputs: Record<string, unknown>; errorMessage: string | null; isOwner: boolean; runningMs: number; runningSince: string | null };
   openItem: { id: string; kind: string; payload: Record<string, unknown>; expiresAt: string | null } | null;
+  proposals: Array<{ id: string; action: string; state: string; summary: string; result: Record<string, unknown> | null }>;
   brief: { requestText: string; decisions: string[]; inputs: Record<string, unknown> };
   definition: { steps: StepDef[]; stopRules?: { maxCostUsd?: number } };
   passes: Pass[];
@@ -92,6 +93,18 @@ export function RunPage({ id }: { id: string }) {
             <>
               <div className="sect">Needs you</div>
               <ItemCard item={{ ...page.data.openItem, tier: "needs_you", state: "open", runId: run.id, createdAt: "" } as InboxItem} />
+            </>
+          )}
+          {page.data.proposals.some((p) => p.state === "recorded" || p.state === "approved") && (
+            <>
+              <div className="sect">Proposals</div>
+              {page.data.proposals
+                .filter((p) => p.state === "recorded" || p.state === "approved")
+                .map((p) => (
+                  <div key={p.id} className="small proposal">
+                    {p.state === "recorded" ? `If you approve, one-loop will ${p.summary}` : `Approved: one-loop will ${p.summary}`}
+                  </div>
+                ))}
             </>
           )}
           <div className="sect">Meters</div>

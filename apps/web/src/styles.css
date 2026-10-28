@@ -93,3 +93,5 @@ a.loop-tile:hover { border-color: var(--accent); }
 .item-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; }
 .item-card.needs_you { border-left: 3px solid var(--bad); }
 .split .detail .item-card { border: none; padding: 4px; }
+.approve-line { border-top: 1px solid var(--line); padding: 8px 0; }
+.proposal { padding: 4px 0; }

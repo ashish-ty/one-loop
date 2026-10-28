@@ -4,6 +4,7 @@ import { aliasedTable, and, asc, desc, eq, gt, inArray, schema, type SQL } from 
 import { member } from "../auth/plugin.js";
 import type { AppDeps } from "../context.js";
 import { fail, typed } from "../http.js";
+import { describeProposal } from "./approvals.js";
 import { readFullPayload } from "./live.js";
 import { RaiseError, raiseRun } from "./raise.js";
 
@@ -73,6 +74,7 @@ export async function runRoutes(app: FastifyInstance, deps: AppDeps): Promise<vo
     const passes = await db.select().from(schema.passes).where(eq(schema.passes.runId, row.run.id)).orderBy(asc(schema.passes.startedAt));
     const proofs = passes.length ? await db.select().from(schema.proofResults).where(inArray(schema.proofResults.passId, passes.map((p) => p.id))).orderBy(asc(schema.proofResults.at)) : [];
     const isOwner = row.run.ownerId === member(req).id;
+    const proposals = await db.select().from(schema.proposals).where(eq(schema.proposals.runId, row.run.id)).orderBy(asc(schema.proposals.createdAt));
     const open = await deps.inbox.openForRunId(row.run.id);
     return {
       run: { ...runSummary(row.run, row.loopName, row.workspaceName, row.ownerName), outputs: row.run.outputs, inputs: row.run.inputs, errorMessage: row.run.errorMessage, isOwner, runningMs: row.run.runningMs, runningSince: row.run.runningSince },
@@ -81,6 +83,7 @@ export async function runRoutes(app: FastifyInstance, deps: AppDeps): Promise<vo
       brief: { requestText: row.brief.requestText, decisions: row.brief.decisions, inputs: row.brief.inputs },
       definition: row.definition,
       passes: passes.map((p) => ({ ...p, proofs: proofs.filter((x) => x.passId === p.id) })),
+      proposals: proposals.map((p) => ({ id: p.id, passId: p.passId, action: p.action, args: p.args, state: p.state, needsYes: p.needsYes, summary: describeProposal(p.action, p.args, p.declaration), result: p.result })),
     };
   });
 

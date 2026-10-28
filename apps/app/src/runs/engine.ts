@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { evaluateCondition, flattenSteps, loopDefinitionSchema, parseCondition, type FlatStep, type LoopDefinition } from "@one-loop/domain";
-import { and, eq, isNull, lt, schema, sql } from "@one-loop/db";
+import { and, eq, inArray, isNull, lt, schema, sql } from "@one-loop/db";
 import type { Owner, RunnerEvent, TurnEnded, TurnSpec } from "@one-loop/protocol";
 import type { AppDeps } from "../context.js";
 import { InboxError, type InboxRow, type NeedsYouKind } from "../inbox/service.js";
@@ -32,7 +32,12 @@ export interface RunCtx {
 }
 
 /** What a paused Run does once it is admitted again. */
-export type ResumeAction = { kind: "continue"; passId: string; text: string } | { kind: "evaluate"; passId: string } | { kind: "retry"; feedback: string | null } | { kind: "advance" };
+export type ResumeAction =
+  | { kind: "continue"; passId: string; text: string }
+  | { kind: "evaluate"; passId: string }
+  | { kind: "rejected"; passId: string; feedback: string }
+  | { kind: "retry"; feedback: string | null }
+  | { kind: "advance" };
 
 /** Hooks later slices add to a Pass: what happens once its deterministic Proofs pass. */
 export type AfterProofs = (ctx: RunCtx, pass: PassRow, turn: TurnEnded) => Promise<"handled" | "continue">;
@@ -53,6 +58,8 @@ export class RunEngine {
   readonly turnEndListeners: Array<(ctx: RunCtx, pass: PassRow, t: TurnEnded) => Promise<"handled" | "continue">> = [];
   /** Stop rules decide what a failed Pass leads to. */
   readonly failureListeners: Array<(ctx: RunCtx, pass: PassRow, feedback: string, reason: "proof" | "error") => Promise<"handled" | "continue">> = [];
+  /** Once a Pass has passed, before the Run moves on: performing Gated actions. "handled" stops the Run moving on. */
+  readonly onPassed: Array<(ctx: RunCtx, pass: PassRow) => Promise<"handled" | "continue">> = [];
   /** Every runner event of a Run, for slices that track usage or Proposals. */
   readonly eventListeners: Array<(runId: string, event: RunnerEvent) => Promise<void> | void> = [];
 
@@ -128,6 +135,7 @@ export class RunEngine {
       const [pass] = await this.deps.db.select().from(schema.passes).where(eq(schema.passes.id, resume.passId));
       if (!pass) return this.advance(run.id);
       if (resume.kind === "continue") return this.runTurn(fresh, pass, resume.text, pass.sessionId);
+      if (resume.kind === "rejected") return this.failPass(fresh, pass, [], resume.feedback, "proof");
       return this.evaluateResumed(fresh, pass);
     });
   }
@@ -231,6 +239,7 @@ export class RunEngine {
   /** Command then schema Proofs; then later slices (approval, Judge, Gated actions) via afterProofs. */
   async evaluate(ctx: RunCtx, pass: PassRow, t: TurnEnded): Promise<void> {
     const { step } = ctx.steps[ctx.run.stepIndex]!;
+    await this.recordProposals(ctx, pass, t);
     const runSecrets = await this.deps.secrets.revealAll("run_secret", ctx.ws.id);
     const repos = await runRepos(this.deps, ctx.ws.id);
     const results = await runDeterministicProofs(step, {
@@ -255,6 +264,20 @@ export class RunEngine {
     await this.passPass(ctx, pass, pass.output);
   }
 
+  /** Proposals the turn made, each against the Gated action the step declared for it. */
+  private async recordProposals(ctx: RunCtx, pass: PassRow, t: TurnEnded): Promise<void> {
+    if (!t.proposals.length) return;
+    const { step } = ctx.steps[ctx.run.stepIndex]!;
+    await this.deps.db.transaction(async (tx) => {
+      for (const p of t.proposals) {
+        const declared = step.gated.find((g) => g.action === p.action);
+        if (!declared) continue;
+        const [row] = await tx.insert(schema.proposals).values({ runId: ctx.run.id, passId: pass.id, action: p.action, args: p.args, declaration: declared as unknown as Record<string, unknown>, needsYes: declared.ask }).returning();
+        await appendRunEvent(tx, ctx.run.id, "proposal_recorded", { passId: pass.id, proposalId: row!.id, action: p.action, args: p.args, needsYes: declared.ask });
+      }
+    });
+  }
+
   async recordProofs(ctx: RunCtx, passId: string, results: ProofOutcome[]): Promise<void> {
     if (!results.length) return;
     const scrubbed = await Promise.all(results.map(async (r) => ({ ...r, output: await this.scrub(ctx.ws.id, r.output) })));
@@ -272,6 +295,8 @@ export class RunEngine {
       await tx.update(schema.runs).set({ outputs, stepIndex: ctx.run.stepIndex + 1 }).where(eq(schema.runs.id, ctx.run.id));
       await appendRunEvent(tx, ctx.run.id, "step_ended", { stepId: step.id, passId: pass.id, ok: true });
     });
+    const passed = (await this.load(ctx.run.id))!;
+    for (const hook of this.onPassed) if ((await hook(passed, pass)) === "handled") return;
     await this.advance(ctx.run.id);
   }
 
@@ -280,6 +305,8 @@ export class RunEngine {
     const { step } = ctx.steps[ctx.run.stepIndex]!;
     await this.deps.db.transaction(async (tx) => {
       await tx.update(schema.passes).set({ state: "failed", endedAt: new Date() }).where(eq(schema.passes.id, pass.id));
+      // A failed step's Proposals are dropped (ADR 0002).
+      await tx.update(schema.proposals).set({ state: "dropped", decidedAt: new Date() }).where(and(eq(schema.proposals.passId, pass.id), inArray(schema.proposals.state, ["recorded", "approved"])));
       await appendRunEvent(tx, ctx.run.id, "step_ended", { stepId: step.id, passId: pass.id, ok: false, reason, proofs: results.map((r) => ({ kind: r.kind, ok: r.ok, reasons: r.reasons })) });
     });
     for (const l of this.failureListeners) if ((await l(ctx, pass, feedback, reason)) === "handled") return;

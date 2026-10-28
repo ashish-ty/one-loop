@@ -1,7 +1,13 @@
 import { expect, type Page } from "@playwright/test";
 
 export const FAKE = "http://127.0.0.1:18090";
-let seq = 7000;
+
+/** The same git-host id for a login every time, so a restarted worker can't hand it to someone else. */
+function idFor(host: string, login: string): number {
+  let h = 7;
+  for (const c of `${host}:${login}`) h = (h * 31 + c.charCodeAt(0)) % 1_000_000;
+  return 10_000 + h;
+}
 
 export async function control(path: string, body?: unknown): Promise<unknown> {
   const res = await fetch(`${FAKE}/_control/${path}`, {
@@ -15,7 +21,7 @@ export async function control(path: string, body?: unknown): Promise<unknown> {
 
 /** Logs a git-host user in through the fake host's OAuth flow. */
 export async function loginAs(page: Page, host: "github" | "gitlab", login: string): Promise<void> {
-  await control(`${host}/users`, { login, id: seq++, name: login });
+  await control(`${host}/users`, { login, id: idFor(host, login), name: login });
   await control(`${host}/next-login`, { login });
   await page.goto("/login");
   await page.getByRole("button", { name: host === "github" ? "Log in with GitHub" : "Log in with GitLab" }).click();

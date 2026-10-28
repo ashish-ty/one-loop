@@ -44,6 +44,6 @@ test("the Owner approves a step's output and Proposal from the Run page", async 
   await expect(rail.getByText("If you approve, one-loop will push the Run's branch").first()).toBeVisible();
   await rail.getByRole("button", { name: /^Approve: Approve the output/ }).click();
   await rail.getByRole("button", { name: /^Approve: If you approve/ }).click();
-  await rail.getByRole("button", { name: "Send" }).click();
+  await rail.getByRole("button", { name: "Send", exact: true }).click();
   await expect(owner.locator(".run-head")).toContainText("Done", { timeout: 180_000 });
 });

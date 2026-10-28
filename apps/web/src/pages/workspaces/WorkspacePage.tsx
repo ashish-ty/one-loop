@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "../../api.js";
 import { ago } from "../../format.js";
 import { BuildPanel } from "./BuildPanel.js";
-import { PortsEditor, ReposPicker, StepsEditor, type ConnectedRepo } from "./editors.js";
+import { PortsEditor, ReposPicker, ServicesEditor, StepsEditor, type ConnectedRepo, type ServiceDraft } from "./editors.js";
 import { SecretsPanel } from "./SecretsPanel.js";
 import { EMPTY_DRAFT, snapshotLabel, toDraft, type Workspace, type WorkspaceDraft } from "./types.js";
 
@@ -76,6 +76,7 @@ export function WorkspacePage({ id }: { id: string | null }) {
             <ReposPicker connected={repos.data?.repositories ?? []} chosen={draft.repositories} onChange={(r) => set("repositories", r)} />
           </fieldset>
           <StepsEditor label="Setup step" steps={draft.setupSteps} onChange={(s) => set("setupSteps", s)} hint="Run once per Snapshot build, the slow part: installs and builds. They run in the repository's directory (or /workspace with several)." />
+          <ServicesEditor services={draft.services as ServiceDraft[]} onChange={(sv) => set("services", sv)} />
           <StepsEditor label="Start step" steps={draft.startSteps} onChange={(s) => set("startSteps", s)} hint="Run in every Run after checking out its branch, to bring the Snapshot up to date: usually a fast install, plus migrations." />
           <fieldset className="station">
             <legend>Check command</legend>

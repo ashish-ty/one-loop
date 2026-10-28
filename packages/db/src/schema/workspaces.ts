@@ -9,6 +9,8 @@ export interface ServiceDef {
   /** Setup secret names this Service receives as env when it starts. */
   setupSecrets: string[];
   healthCheck: { cmd: string; intervalSec: number; retries: number } | null;
+  dataPath?: string | null;
+  user?: string | null;
 }
 
 export interface PortDef {

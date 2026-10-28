@@ -3,6 +3,7 @@ import type { GitCredential, RepoRef } from "@one-loop/git-providers";
 import type { AppDeps } from "../context.js";
 import { redact } from "../redact.js";
 import { secretEnv, stepsScript } from "./scripts.js";
+import { splitLimits, startServices } from "./services.js";
 
 type SnapshotRow = typeof schema.snapshots.$inferSelect;
 type Station = "clone" | "setup" | "start" | "check" | "image";
@@ -147,14 +148,17 @@ export class SnapshotBuilder {
       imageMade = true;
       await log("==> [image] committed\n");
 
-      // 3. Proving run on the default branch: start steps, then the Check command.
+      // 3. Proving run on the default branch, with its Services up: start steps, then the Check command.
+      const services = await startServices(this.deps, ws, { kind: "proving", id: snapshotId }, proveNet, `ol-prove-${snapshotId}`);
+      await proveLog(services.logs);
+      if (!services.healthy) throw new StationFailed("start");
       proveId = (
         await launcher.start({
           owner: { kind: "proving", id: snapshotId },
           role: "prove",
           image: snap.imageTag,
           cmd: ["sleep", "infinity"],
-          limits,
+          limits: { ...splitLimits(ws), diskGb: ws.diskGb },
           tmpfs: [{ mountPath: "/run/one-loop/secrets", sizeMb: 8 }],
           network: proveNet,
           hostGateway: true,
@@ -179,7 +183,9 @@ export class SnapshotBuilder {
       if (imageMade) await launcher.removeImage(snap.imageTag).catch(() => undefined);
       return "failed";
     } finally {
-      for (const id of [setupId, proveId]) if (id) await launcher.remove(id).catch(() => undefined);
+      if (setupId) await launcher.remove(setupId).catch(() => undefined);
+      for (const c of await launcher.list({ kind: "proving", id: snapshotId }).catch(() => [])) await launcher.remove(c.id).catch(() => undefined);
+      for (const v of await launcher.listVolumes({ kind: "proving", id: snapshotId }).catch(() => [])) await launcher.removeVolume(v.name).catch(() => undefined);
       await launcher.removeVolume(volume).catch(() => undefined);
       await launcher.removeNetwork(network).catch(() => undefined);
       await launcher.removeNetwork(proveNet).catch(() => undefined);

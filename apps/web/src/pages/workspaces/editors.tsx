@@ -85,3 +85,54 @@ export function ReposPicker({ connected, chosen, onChange }: { connected: Connec
     </div>
   );
 }
+
+export interface ServiceDraft {
+  name: string;
+  image: string;
+  env: Record<string, string>;
+  setupSecrets: string[];
+  healthCheck: { cmd: string; intervalSec: number; retries: number } | null;
+  dataPath: string | null;
+  user: string | null;
+}
+
+const envText = (env: Record<string, string>) =>
+  Object.entries(env)
+    .map(([k, v]) => `${k}=${v}`)
+    .join("\n");
+const parseEnv = (text: string) => Object.fromEntries(text.split("\n").filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1)]));
+
+/** Services run beside each Run on its own network, reachable by name. No Docker inside the Run (ADR 0008). */
+export function ServicesEditor({ services, onChange }: { services: ServiceDraft[]; onChange: (s: ServiceDraft[]) => void }) {
+  const set = (i: number, patch: Partial<ServiceDraft>) => onChange(services.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  return (
+    <fieldset className="station">
+      <legend>Services</legend>
+      <p className="small muted">Databases and the like, started beside every Run on its own network and reachable by their name. Their data survives a pause.</p>
+      {services.map((s, i) => (
+        <div key={i} className="tile">
+          <div className="row">
+            <input aria-label={`Service ${i + 1} name`} placeholder="db" value={s.name} onChange={(e) => set(i, { name: e.target.value })} style={{ maxWidth: 120 }} />
+            <input aria-label={`Service ${i + 1} image`} placeholder="postgres:16-alpine" value={s.image} onChange={(e) => set(i, { image: e.target.value })} />
+            <button type="button" className="ghost" onClick={() => onChange(services.filter((_, j) => j !== i))}>
+              ✕
+            </button>
+          </div>
+          <textarea aria-label={`Service ${i + 1} env`} className="mono" rows={2} placeholder="POSTGRES_DB=app" value={envText(s.env)} onChange={(e) => set(i, { env: parseEnv(e.target.value) })} />
+          <div className="row">
+            <input aria-label={`Service ${i + 1} Setup secrets`} placeholder="Setup secrets it needs, e.g. POSTGRES_PASSWORD" value={s.setupSecrets.join(", ")} onChange={(e) => set(i, { setupSecrets: e.target.value.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean) })} />
+            <input
+              aria-label={`Service ${i + 1} health check`}
+              placeholder="Health check, e.g. pg_isready -U postgres"
+              value={s.healthCheck?.cmd ?? ""}
+              onChange={(e) => set(i, { healthCheck: e.target.value ? { cmd: e.target.value, intervalSec: 2, retries: 30 } : null })}
+            />
+          </div>
+        </div>
+      ))}
+      <button type="button" onClick={() => onChange([...services, { name: "", image: "", env: {}, setupSecrets: [], healthCheck: null, dataPath: null, user: null }])}>
+        Add Service
+      </button>
+    </fieldset>
+  );
+}

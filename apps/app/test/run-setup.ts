@@ -24,7 +24,7 @@ export interface RunWorld {
 
 export const fakeScript = (actions: unknown[]) => "Do the request.\n```fake-agent\n" + JSON.stringify(actions) + "\n```";
 
-export async function startRunWorld(opts: { repo?: string; checkCommand?: string; startSteps?: string[] } = {}): Promise<RunWorld> {
+export async function startRunWorld(opts: { repo?: string; checkCommand?: string; startSteps?: string[]; services?: unknown[]; setupSecrets?: Record<string, string>; runSecrets?: Record<string, string>; cpus?: number } = {}): Promise<RunWorld> {
   const h = await startHarness({}, { launcher: true, listen: true });
   const admin = await h.login("github", "first-admin");
   const builder = await h.member("world-builder", "builder");
@@ -34,8 +34,12 @@ export async function startRunWorld(opts: { repo?: string; checkCommand?: string
   h.fake.github.addRepo({ fullPath: repo, defaultBranch: "main" });
   const avail = (await h.app.inject({ method: "GET", url: "/api/admin/repositories/available?host=github", ...as(admin) })).json().repositories as Array<{ externalId: string; fullPath: string }>;
   const repoId = (await h.app.inject({ method: "POST", url: "/api/admin/repositories", ...as(admin), payload: { host: "github", externalId: avail.find((r) => r.fullPath === repo)!.externalId } })).json().repository.id;
-  const ws = await h.app.inject({ method: "POST", url: "/api/workspaces", ...as(builder), payload: { name: "world", repositories: [{ repositoryId: repoId, dir: "app" }], startSteps: opts.startSteps ?? [], cpus: 1, memoryMb: 1024, diskGb: 10, checkCommand: opts.checkCommand ?? "test -f README.md" } });
+  const ws = await h.app.inject({ method: "POST", url: "/api/workspaces", ...as(builder), payload: { name: "world", repositories: [{ repositoryId: repoId, dir: "app" }], startSteps: opts.startSteps ?? [], services: opts.services ?? [], cpus: opts.cpus ?? 1, memoryMb: 1024, diskGb: 10, checkCommand: opts.checkCommand ?? "test -f README.md" } });
+  expect(ws.statusCode, ws.body).toBe(201);
   const wsId = ws.json().id as string;
+  for (const [scope, secrets] of [["setup", opts.setupSecrets], ["run", opts.runSecrets]] as const) {
+    for (const [name, value] of Object.entries(secrets ?? {})) await h.app.inject({ method: "PUT", url: `/api/workspaces/${wsId}/secrets/${scope}/${name}`, ...as(builder), payload: { value } });
+  }
   const snap = (await h.app.inject({ method: "GET", url: `/api/workspaces/${wsId}`, ...as(builder) })).json().workspace.snapshot.latest.id;
   expect(await h.deps.snapshots.build(snap)).toBe("good");
   await h.deps.engine.startWorkers();

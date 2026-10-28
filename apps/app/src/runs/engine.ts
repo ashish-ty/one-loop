@@ -10,7 +10,7 @@ import { QUEUES } from "../jobs.js";
 import { redact } from "../redact.js";
 import { workdirFor } from "../workspaces/builder.js";
 import { secretEnv } from "../workspaces/scripts.js";
-import { checkoutRunBranch, runNames, runOwner, runRepos, runStartSteps, startRunContainer } from "./container.js";
+import { checkoutRunBranch, runNames, runOwner, runRepos, runStartSteps, ServicesUnhealthyError, startRunContainer, type StartedContainer } from "./container.js";
 import { appendRunEvent, type Tx } from "./events.js";
 import { buildPrompt } from "./prompt.js";
 import { feedbackFrom, runDeterministicProofs, type ProofOutcome } from "./proofs.js";
@@ -119,7 +119,16 @@ export class RunEngine {
       const [snap] = await this.deps.db.select().from(schema.snapshots).where(eq(schema.snapshots.id, run.snapshotId!));
       if (!snap) return this.end(run, "failed", "setup", "The Run's Snapshot is gone.");
       const repos = await runRepos(this.deps, ws.id);
-      const { containerId, workdir } = await startRunContainer(this.deps, run, snap.imageTag, repos, ws);
+      let started: StartedContainer;
+      try {
+        started = await startRunContainer(this.deps, run, snap.imageTag, repos, ws);
+      } catch (error) {
+        if (!(error instanceof ServicesUnhealthyError)) throw error;
+        await this.log(run.id, "services", { ok: false, logs: error.message });
+        return this.end(run, "failed", "setup", "A Service never became healthy.");
+      }
+      const { containerId, workdir } = started;
+      if (started.servicesLog) await this.log(run.id, "services", { ok: true, logs: started.servicesLog });
       await this.deps.gateway.waitForRunner(runOwner(run.id), RUNNER_CONNECT_MS);
       if (!run.startedAt) {
         const checkout = await checkoutRunBranch(this.deps, run, repos);
@@ -446,8 +455,9 @@ export class RunEngine {
       .from(schema.runs)
       .where(and(isNull(schema.runs.volumesDeletedAt), lt(schema.runs.endedAt, cutoff)));
     for (const { id } of rows) {
-      const n = runNames(id);
-      for (const v of [n.checkout, n.home, n.runner]) await this.deps.launcher.removeVolume(v).catch(() => undefined);
+      // Every volume the Run owns: checkout, Harness session, runner state and Service data.
+      const volumes = await this.deps.launcher.listVolumes(runOwner(id)).catch(() => []);
+      for (const v of volumes) await this.deps.launcher.removeVolume(v.name).catch(() => undefined);
       await this.deps.db.update(schema.runs).set({ volumesDeletedAt: now }).where(eq(schema.runs.id, id));
     }
     return rows.length;

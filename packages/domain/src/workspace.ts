@@ -8,7 +8,23 @@ const serviceSchema = z.object({
   env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(10_000)).default({}),
   setupSecrets: z.array(z.string().regex(SECRET_NAME)).default([]),
   healthCheck: z.object({ cmd: z.string().min(1).max(1000), intervalSec: z.number().int().min(1).max(60).default(2), retries: z.number().int().min(1).max(300).default(30) }).nullable().default(null),
+  /** Where the Service keeps its data, on a Run volume. Defaults for well-known images. */
+  dataPath: z.string().regex(/^\/[^\0]*$/).nullable().default(null),
+  /** Non-root uid[:gid]; by default the owner of dataPath in the image. */
+  user: z.string().regex(/^[1-9][0-9]{0,9}(:[0-9]{1,10})?$/, "a non-root uid[:gid]").nullable().default(null),
 });
+
+const DATA_PATHS: Array<[RegExp, string]> = [
+  [/(^|\/)postgres(:|$)/, "/var/lib/postgresql/data"],
+  [/(^|\/)(mysql|mariadb)(:|$)/, "/var/lib/mysql"],
+  [/(^|\/)redis(:|$)/, "/data"],
+  [/(^|\/)mongo(:|$)/, "/data/db"],
+];
+
+/** A Service's data path: its own, or the usual one for a well-known image. */
+export function serviceDataPath(s: { image: string; dataPath?: string | null }): string | null {
+  return s.dataPath ?? DATA_PATHS.find(([re]) => re.test(s.image))?.[1] ?? null;
+}
 
 export const workspaceInputSchema = z.object({
   name: z.string().trim().min(1).max(80),

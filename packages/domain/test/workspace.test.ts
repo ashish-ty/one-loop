@@ -60,3 +60,14 @@ describe("workspaceInputSchema", () => {
     expect(workspaceInputSchema.safeParse({ ...good, ports: [{ name: "web", port: 70000 }] }).success).toBe(false);
   });
 });
+
+describe("serviceDataPath", () => {
+  it("knows the usual data paths and prefers the Workspace's own", async () => {
+    const { serviceDataPath } = await import("../src/workspace.js");
+    expect(serviceDataPath({ image: "postgres:16-alpine" })).toBe("/var/lib/postgresql/data");
+    expect(serviceDataPath({ image: "docker.io/library/redis:7" })).toBe("/data");
+    expect(serviceDataPath({ image: "mariadb:11" })).toBe("/var/lib/mysql");
+    expect(serviceDataPath({ image: "nginx:1" })).toBeNull();
+    expect(serviceDataPath({ image: "postgres:16", dataPath: "/pg" })).toBe("/pg");
+  });
+});

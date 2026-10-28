@@ -5,6 +5,7 @@ import { gatewayUrl, type AppDeps } from "../context.js";
 import { getSettings } from "../instance/settings.js";
 import { workdirFor } from "../workspaces/builder.js";
 import { secretEnv, stepsScript } from "../workspaces/scripts.js";
+import { splitLimits, startServices } from "../workspaces/services.js";
 
 type RunRow = typeof schema.runs.$inferSelect;
 
@@ -48,7 +49,10 @@ export async function runCredential(deps: AppDeps, run: RunRow, repo: RunRepo["r
 export interface StartedContainer {
   containerId: string;
   workdir: string;
+  servicesLog: string;
 }
+
+export class ServicesUnhealthyError extends Error {}
 
 /**
  * Starts the Run container from its Snapshot with the Run's volumes. The checkout volume
@@ -62,6 +66,9 @@ export async function startRunContainer(deps: AppDeps, run: RunRow, snapshotTag:
   const gatewayToken = await deps.tokens.issue(owner, "gateway");
   const proxyToken = await deps.tokens.issue(owner, "proxy", { providers: ["anthropic", "openai", "openrouter", "bedrock", "vertex"], models: null });
   const port = deps.config.listen.port;
+  // Services first, on the Run's own network, so the Run reaches them by name from its first command.
+  const services = await startServices(deps, ws, owner, names.network, `ol-run-${run.id}`);
+  if (!services.healthy) throw new ServicesUnhealthyError(services.logs);
   const { id } = await deps.launcher.start({
     owner,
     role: "run",
@@ -79,7 +86,7 @@ export async function startRunContainer(deps: AppDeps, run: RunRow, snapshotTag:
       // Commits the agent makes are authored as the Owner (ADR 0029).
       ...(await authorEnv(deps, run.ownerId)),
     },
-    limits: { cpus: ws.cpus, memoryMb: ws.memoryMb, diskGb: ws.diskGb },
+    limits: { ...splitLimits(ws), diskGb: ws.diskGb },
     volumes: [
       { name: names.checkout, mountPath: "/workspace" },
       { name: names.home, mountPath: "/home/agent" },
@@ -92,7 +99,7 @@ export async function startRunContainer(deps: AppDeps, run: RunRow, snapshotTag:
     isolation: settings.gvisor ? "gvisor" : "runc",
   });
   await deps.db.update(schema.runs).set({ containerId: id }).where(eq(schema.runs.id, run.id));
-  return { containerId: id, workdir: workdirFor(repos.map((r) => r.dir)) };
+  return { containerId: id, workdir: workdirFor(repos.map((r) => r.dir)), servicesLog: services.logs };
 }
 
 async function authorEnv(deps: AppDeps, ownerId: string): Promise<Record<string, string>> {

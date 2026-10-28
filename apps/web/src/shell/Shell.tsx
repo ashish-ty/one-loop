@@ -43,6 +43,11 @@ export function Shell({ me }: { me: Me }) {
         </div>
       </nav>
       <main className="a-main">
+        {me.alerts.map((a) => (
+          <div key={a.kind} className="admin-banner" role="alert">
+            {a.text} <Link to="/admin/runs">Runs control</Link>
+          </div>
+        ))}
         <Outlet />
       </main>
     </div>

@@ -5,6 +5,8 @@ export const instanceSettings = pgTable("instance_settings", {
   id: integer("id").primaryKey().default(1),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   pauseAll: boolean("pause_all").notNull().default(false),
+  /** When pause-all went on: running turns get 5 minutes from here before they're cancelled. */
+  pauseAllSince: timestamp("pause_all_since", { withTimezone: true }),
   note: text("note"),
   defaultHarness: text("default_harness").notNull().default("claude-code"),
   defaultModel: text("default_model").notNull().default("claude-sonnet-5-5"),

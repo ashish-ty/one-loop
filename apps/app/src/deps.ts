@@ -13,6 +13,7 @@ import { SecretsStore } from "./secrets/store.js";
 import { SnapshotBuilder } from "./workspaces/builder.js";
 import { Gateway } from "./gateway/gateway.js";
 import { DbEventSink } from "./gateway/sink.js";
+import { registerRunControl } from "./runs/control.js";
 import { RunSecrets } from "./runs/secrets.js";
 import { TokenStore } from "./tokens.js";
 import { ProxyMetrics } from "./proxy/proxy.js";
@@ -60,5 +61,6 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
   registerApprovals(deps, deps.engine);
   registerStopRules(deps, deps.engine);
   deps.steering = registerSteering(deps, deps.engine);
+  deps.runControl = registerRunControl(deps, deps.engine);
   return deps;
 }

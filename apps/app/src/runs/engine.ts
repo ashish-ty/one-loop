@@ -57,6 +57,8 @@ export class RunEngine {
   readonly afterProofs: AfterProofs[] = [];
   /** Slices that need a say when a turn ends (Stop rules, interrupts). */
   readonly turnEndListeners: Array<(ctx: RunCtx, pass: PassRow, t: TurnEnded) => Promise<"handled" | "continue">> = [];
+  /** Asked before each turn is sent; one that handles it (pause-all) keeps the turn for later. */
+  readonly beforeTurnListeners: Array<(ctx: RunCtx, pass: PassRow, prompt: string, resumeSessionId: string | null) => Promise<"handled" | "continue">> = [];
   /** Stop rules decide what a failed Pass leads to. */
   readonly failureListeners: Array<(ctx: RunCtx, pass: PassRow, feedback: string, reason: "proof" | "error") => Promise<"handled" | "continue">> = [];
   /** Once a Pass has passed, before the Run moves on: performing Gated actions. "handled" stops the Run moving on. */
@@ -131,6 +133,7 @@ export class RunEngine {
         return this.end(run, "failed", "setup", "A Service never became healthy.");
       }
       const { containerId, workdir } = started;
+      if (!(await this.stillStarting(run.id))) return this.teardown(run.id);
       if (started.servicesLog) await this.log(run.id, "services", { ok: true, logs: started.servicesLog });
       await this.deps.gateway.waitForRunner(runOwner(run.id), RUNNER_CONNECT_MS);
       if (!run.startedAt) {
@@ -141,10 +144,17 @@ export class RunEngine {
         await this.log(run.id, "start_steps", { ok: start.ok, output: await this.scrub(ws.id, start.output) });
         if (!start.ok) return this.end(run, "failed", "setup", "The start steps failed.");
       }
-      await this.deps.db.transaction(async (tx) => {
-        await tx.update(schema.runs).set({ state: "running", reason: null, runningSince: new Date(), startedAt: run.startedAt ?? new Date(), resume: null }).where(eq(schema.runs.id, run.id));
-        await appendRunEvent(tx, run.id, "state", { state: "running", resumed: Boolean(run.startedAt) });
+      // A Cancel while Starting ends the Run outside this chain; whatever was started since goes too.
+      const nowRunning = await this.deps.db.transaction(async (tx) => {
+        const moved = await tx
+          .update(schema.runs)
+          .set({ state: "running", reason: null, runningSince: new Date(), startedAt: run.startedAt ?? new Date(), resume: null })
+          .where(and(eq(schema.runs.id, run.id), eq(schema.runs.state, "starting")))
+          .returning({ id: schema.runs.id });
+        if (moved.length) await appendRunEvent(tx, run.id, "state", { state: "running", resumed: Boolean(run.startedAt) });
+        return moved.length > 0;
       });
+      if (!nowRunning) return this.teardown(run.id);
       const fresh = (await this.load(run.id))!;
       const resume = run.resume as ResumeAction | null;
       if (!resume || resume.kind === "advance") return this.advance(run.id);
@@ -155,6 +165,11 @@ export class RunEngine {
       if (resume.kind === "rejected") return this.failPass(fresh, pass, [], resume.feedback, "proof");
       return this.evaluateResumed(fresh, pass);
     });
+  }
+
+  private async stillStarting(runId: string): Promise<boolean> {
+    const [row] = await this.deps.db.select({ state: schema.runs.state }).from(schema.runs).where(eq(schema.runs.id, runId));
+    return row?.state === "starting";
   }
 
   /** Moves to the next step that isn't skipped, or ends the Run Done. */
@@ -193,6 +208,7 @@ export class RunEngine {
 
   /** Sends one prompt turn of a Pass to the runner. A Pass may take several turns (an answer continues it). */
   async runTurn(ctx: RunCtx, pass: PassRow, prompt: string, resumeSessionId: string | null): Promise<void> {
+    for (const l of this.beforeTurnListeners) if ((await l(ctx, pass, prompt, resumeSessionId)) === "handled") return;
     let text = prompt;
     const { run, def } = ctx;
     const { step, repeat } = ctx.steps[run.stepIndex]!;
@@ -394,6 +410,8 @@ export class RunEngine {
       await tx.update(schema.runs).set({ state, reason, errorMessage: message, endedAt: now, runningSince: null, runningMs, resume: null }).where(eq(schema.runs.id, run.id));
       await appendRunEvent(tx, run.id, "state", { state, reason, message });
       await this.deps.queue.release("run", run.id, tx);
+      // Nothing is performed for a Run that has ended.
+      await tx.update(schema.proposals).set({ state: "dropped", decidedAt: now }).where(and(eq(schema.proposals.runId, run.id), inArray(schema.proposals.state, ["recorded", "approved"])));
       await tx
         .update(schema.inboxItems)
         .set({ state: "cancelled", resolvedAt: now })

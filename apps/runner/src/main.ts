@@ -38,6 +38,8 @@ async function selftest(): Promise<void> {
   );
 }
 
+const SHUTDOWN_REPLY_MS = 500;
+
 async function main(): Promise<void> {
   if (process.argv[2] === "selftest") return selftest();
   const boot = readBootstrap();
@@ -72,7 +74,8 @@ async function main(): Promise<void> {
         await executor.idle().catch(() => undefined);
         await client.flush().catch(() => undefined);
         await executor.stop();
-        setImmediate(() => process.exit(0));
+        // The reply is written after this returns; exiting at once would lose it.
+        setTimeout(() => process.exit(0), SHUTDOWN_REPLY_MS);
         return { ok: true };
       default:
         throw new Error(`${p.op} isn't available yet`);

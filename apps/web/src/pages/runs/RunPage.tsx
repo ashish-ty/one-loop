@@ -3,6 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { api } from "../../api.js";
 import { ActivityLog } from "./ActivityLog.js";
+import { useMe } from "../../router.js";
+import { CancelButton } from "./CancelButton.js";
 import { SteeringBox, type Note } from "./SteeringBox.js";
 import { groupActivity } from "./activity.js";
 import { ItemCard, type InboxItem } from "../inbox/ItemCard.js";
@@ -100,6 +102,7 @@ export function RunPage({ id }: { id: string }) {
   const groups = useMemo(() => groupActivity(events), [events]);
   const counts = useMemo(() => new Map(groups.map((g) => [g.passId ?? "", g.count])), [groups]);
   const [pinned, setPinned] = useState<string | null>(null);
+  const me = useMe();
   if (!page.data) return <div className="screen muted">Loading…</div>;
   const { run, brief } = page.data;
   const cost = page.data.definition.stopRules?.maxCostUsd;
@@ -116,6 +119,7 @@ export function RunPage({ id }: { id: string }) {
           · {run.workspaceName} · {run.ownerName} · <span className="mono">{run.branch}</span>
         </div>
         {run.errorMessage && <p className="c-warn">{run.errorMessage}</p>}
+        {!["done", "failed", "cancelled"].includes(run.state) && (run.isOwner || me.data?.member.role === "admin") && <CancelButton runId={run.id} />}
       </header>
       <div className="run-cols">
         <StepTree data={page.data} counts={counts} pinned={pinned} onPin={setPinned} />

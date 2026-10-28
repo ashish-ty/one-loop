@@ -4,6 +4,7 @@ import { api, ApiError, setCsrfToken, type Me } from "./api.js";
 import { AdminLayout } from "./pages/admin/AdminLayout.js";
 import { Audit } from "./pages/admin/Audit.js";
 import { Capacity } from "./pages/admin/Capacity.js";
+import { RunsControl } from "./pages/admin/RunsControl.js";
 import { Harnesses } from "./pages/admin/Harnesses.js";
 import { Members } from "./pages/admin/Members.js";
 import { Repositories } from "./pages/admin/Repositories.js";
@@ -91,7 +92,7 @@ const routeTree = rootRoute.addChildren([
       adminPage("/repositories", Repositories),
       adminPage("/harnesses", Harnesses),
       adminPage("/capacity", Capacity),
-      adminSoon("/runs"),
+      adminPage("/runs", RunsControl),
       adminSoon("/retention"),
       adminSoon("/status"),
       adminSoon("/starter-loops"),

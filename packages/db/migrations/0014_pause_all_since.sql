@@ -1,0 +1,1 @@
+ALTER TABLE "instance_settings" ADD COLUMN "pause_all_since" timestamp with time zone;

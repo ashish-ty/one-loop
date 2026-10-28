@@ -3,6 +3,8 @@ import type { Role } from "@one-loop/domain";
 export interface Me {
   csrfToken: string;
   member: { id: string; host: "github" | "gitlab"; username: string; displayName: string; avatarUrl: string | null; role: Role };
+  /** Instance-wide alerts, for Admins only. */
+  alerts: Array<{ kind: string; text: string }>;
 }
 
 export class ApiError extends Error {

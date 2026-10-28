@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { eq, schema } from "@one-loop/db";
 import type { GitHost } from "@one-loop/git-providers";
 import { publicUrl, type AppDeps } from "../context.js";
+import { getSettings } from "../instance/settings.js";
 import { admitLogin } from "../members/login.js";
 import { member } from "./plugin.js";
 import { createSession, deleteSession, SESSION_COOKIE, SESSION_TTL_MS } from "./sessions.js";
@@ -69,6 +70,8 @@ export async function authRoutes(app: FastifyInstance, deps: AppDeps): Promise<v
         avatarUrl: row!.avatarUrl,
         role: row!.role,
       },
+      // Instance-wide alerts for the Admin banner.
+      alerts: row!.role === "admin" && (await getSettings(deps.db)).pauseAll ? [{ kind: "pause-all", text: "All Runs are paused. Nothing is admitted or resumed until an Admin resumes them." }] : [],
     };
   });
 }

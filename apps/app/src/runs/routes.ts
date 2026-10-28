@@ -4,12 +4,13 @@ import { aliasedTable, and, asc, desc, eq, gt, inArray, schema, type SQL } from 
 import { member } from "../auth/plugin.js";
 import type { AppDeps } from "../context.js";
 import { fail, typed } from "../http.js";
-import { effectiveLimit } from "@one-loop/domain";
+import { can, effectiveLimit } from "@one-loop/domain";
 import { describeProposal } from "./approvals.js";
 import { costLimit, runningTimeLimitMs } from "./stop-rules.js";
 import { readFullPayload } from "./live.js";
 import { previewUrl } from "./ports.js";
 import { RaiseError, raiseRun } from "./raise.js";
+import { RunControlError } from "./control.js";
 import { SteeringError } from "./steering.js";
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -120,6 +121,21 @@ export async function runRoutes(app: FastifyInstance, deps: AppDeps): Promise<vo
       throw error;
     }
   });
+
+  r.post("/api/runs/:id/cancel", { config: { access: "run.cancelOwn" }, schema: { params: idParams } }, async (req, reply) => {
+    const me = member(req);
+    try {
+      await deps.runControl.cancel(req.params.id, { memberId: me.id, isAdmin: can(me.role, "run.cancelAny") });
+      return reply.code(204).send();
+    } catch (error) {
+      if (error instanceof RunControlError) return fail(reply, error.status, error.code, error.message);
+      throw error;
+    }
+  });
+
+  r.get("/api/admin/runs-control", { config: { access: "runs.pauseAll" } }, async () => deps.runControl.status());
+  r.post("/api/admin/runs-control/pause-all", { config: { access: "runs.pauseAll" } }, async (req) => deps.runControl.pauseAll(member(req).id));
+  r.post("/api/admin/runs-control/resume-all", { config: { access: "runs.pauseAll" } }, async (req) => deps.runControl.resumeAll(member(req).id));
 
   r.get("/api/runs/:id/events", { config: { access: "member" }, schema: { params: idParams, querystring: z.object({ after: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(5000).default(1000) }) } }, async (req) => {
     return { events: await eventsAfter(deps, req.params.id, req.query.after, req.query.limit) };

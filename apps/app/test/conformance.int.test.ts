@@ -78,7 +78,7 @@ describe.each(HARNESSES)("%s conformance", (harness) => {
           { withTools: true, content: [{ type: "text", text: "Done." }] },
         ]);
         const { events } = await c.turn(r.owner, { harness, text: `${tag} do it`, webAccess });
-        return permissions(events).filter((p) => events.some((e) => e.kind === "turn_started")).at(-1);
+        return permissions(events).at(-1);
       };
       expect(await ask("CONF-PERM-PUSH", bash(harness), { command: "git push origin main", description: "push" })).toMatchObject({ decision: "deny", reason: expect.stringMatching(/Gated action/) });
       expect(await ask("CONF-PERM-TOUCH", bash(harness), { command: "touch made-by-agent.txt", description: "touch" })).toMatchObject({ decision: "allow" });

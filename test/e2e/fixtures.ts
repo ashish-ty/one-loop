@@ -86,3 +86,22 @@ export async function importLoop(page: Page, yaml: string): Promise<string> {
   expect([200, 201]).toContain(res.status);
   return res.data.id;
 }
+
+/**
+ * Raises through the wizard the way a Member does when they know the Loop: pin it,
+ * skip Grilling if the Loop allows, then fill the Brief and Approve & raise. Ends on the Run page.
+ */
+export async function raiseInWizard(page: Page, loop: string, workspace: string, request: string): Promise<void> {
+  await page.goto("/raise");
+  await page.getByRole("radio").filter({ has: page.getByText(loop, { exact: true }) }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  const skip = page.getByRole("button", { name: "Skip to review" });
+  const card = page.getByRole("article", { name: "Brief" });
+  await expect(skip.or(card)).toBeVisible();
+  if (await skip.isVisible()) await skip.click();
+  await card.getByLabel("Request").fill(request);
+  await card.getByLabel("Workspace").selectOption({ label: workspace });
+  await card.getByRole("button", { name: "Approve & raise" }).click();
+  await card.getByRole("link", { name: /Open Run/ }).click();
+  await expect(page).toHaveURL(/\/runs\/[0-9a-f-]{36}/);
+}

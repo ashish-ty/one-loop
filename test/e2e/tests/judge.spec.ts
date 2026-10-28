@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ensureNotesWorkspace, importLoop, loginAs } from "../fixtures.js";
+import { ensureNotesWorkspace, importLoop, loginAs, raiseInWizard } from "../fixtures.js";
 
 const LOOP = `oneLoop: 1
 name: Judged note
@@ -33,11 +33,7 @@ test("a Judge grades a step after its command Proof, shown in the activity log",
   await loginAs(page, "github", "first-admin");
   await ensureNotesWorkspace(page);
   await importLoop(page, LOOP);
-  await page.goto("/raise");
-  await page.getByLabel("Loop").selectOption({ label: "Judged note" });
-  await page.getByLabel("Workspace").selectOption({ label: "notes" });
-  await page.getByLabel("Request").fill("Write a judged note");
-  await page.getByRole("button", { name: "Raise", exact: true }).click();
+  await raiseInWizard(page, "Judged note", "notes", "Write a judged note");
   await expect(page.locator(".run-head")).toContainText("Done", { timeout: 180_000 });
   await expect(page.getByText("Judge passed: It greets.")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Steps" })).toContainText("✓ command ✓ judge");

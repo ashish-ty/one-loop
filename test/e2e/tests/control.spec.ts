@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ensureNotesWorkspace, importLoop, loginAs } from "../fixtures.js";
+import { ensureNotesWorkspace, importLoop, loginAs, raiseInWizard } from "../fixtures.js";
 
 const LOOP = `oneLoop: 1
 name: Hang for cancel
@@ -24,11 +24,7 @@ test("the Owner cancels a running Run from its page", async ({ page }) => {
   await loginAs(page, "github", "first-admin");
   await ensureNotesWorkspace(page);
   await importLoop(page, LOOP);
-  await page.goto("/raise");
-  await page.getByLabel("Loop").selectOption({ label: "Hang for cancel" });
-  await page.getByLabel("Workspace").selectOption({ label: "notes" });
-  await page.getByLabel("Request").fill("Cancel me");
-  await page.getByRole("button", { name: "Raise", exact: true }).click();
+  await raiseInWizard(page, "Hang for cancel", "notes", "Cancel me");
   await expect(page.locator(".run-head")).toContainText("Running", { timeout: 180_000 });
   await page.getByRole("button", { name: "Cancel Run" }).click();
   await page.getByRole("button", { name: "Yes, cancel" }).click();

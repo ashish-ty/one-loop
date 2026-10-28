@@ -50,6 +50,8 @@ test.describe("Starter Loops with the fake agent", () => {
     const rail = page.locator(".run-rail");
     await rail.getByRole("button", { name: /^Approve: Approve the output/ }).click();
     await rail.getByRole("button", { name: "Send", exact: true }).click();
+    // The answer resumes the Run; wait for that before waiting for it to finish.
+    await expect(page.locator(".run-head")).not.toContainText("Paused", { timeout: 60_000 });
     await done(page);
     const tree = page.getByRole("navigation", { name: "Steps" });
     for (const step of ["Plan", "Implement", "Verify", "Open PR"]) await expect(tree).toContainText(step);

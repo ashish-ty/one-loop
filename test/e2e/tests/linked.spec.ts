@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ensureNotesWorkspace, importLoop, loginAs } from "../fixtures.js";
+import { ensureNotesWorkspace, importLoop, loginAs, raiseInWizard } from "../fixtures.js";
 
 const LOOP = `oneLoop: 1
 name: Hang for retry
@@ -24,11 +24,7 @@ test("a Cancelled Run is retried into a new Run, linked both ways", async ({ pag
   await loginAs(page, "github", "first-admin");
   await ensureNotesWorkspace(page);
   await importLoop(page, LOOP);
-  await page.goto("/raise");
-  await page.getByLabel("Loop").selectOption({ label: "Hang for retry" });
-  await page.getByLabel("Workspace").selectOption({ label: "notes" });
-  await page.getByLabel("Request").fill("Retry me later");
-  await page.getByRole("button", { name: "Raise", exact: true }).click();
+  await raiseInWizard(page, "Hang for retry", "notes", "Retry me later");
   await expect(page.locator(".run-head")).toContainText("Running", { timeout: 180_000 });
   const firstUrl = page.url();
   await page.getByRole("button", { name: "Cancel Run" }).click();

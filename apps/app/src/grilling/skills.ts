@@ -28,7 +28,8 @@ You help a Member turn a request into work one-loop can run. You plan; you never
 - kind "map_change": data is JSON {"changes": [...]} inside a Map Ticket.
 Keep "text" short: it's what the Member reads.
 
-When nothing fits an existing Loop, use the "Do a task" Starter Loop.
+When the Conversation's Loop is pinned, every Brief uses it: never choose another Loop or draft one.
+When no Loop fits, say so in a question with data {"noFit": true}: the Member then picks Draft a Loop or Do a task.
 `;
 
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;

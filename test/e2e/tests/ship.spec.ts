@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { apiCall, control, ensureNotesWorkspace, importLoop, invite, loginAs } from "../fixtures.js";
+import { apiCall, control, ensureNotesWorkspace, importLoop, invite, loginAs, raiseInWizard } from "../fixtures.js";
 
 const LOOP = `oneLoop: 1
 name: Ship hello
@@ -23,11 +23,7 @@ steps:
 `;
 
 async function raiseShip(page: Page, workspace: string, request: string): Promise<void> {
-  await page.goto("/raise");
-  await page.getByLabel("Loop").selectOption({ label: "Ship hello" });
-  await page.getByLabel("Workspace").selectOption({ label: workspace });
-  await page.getByLabel("Request").fill(request);
-  await page.getByRole("button", { name: "Raise", exact: true }).click();
+  await raiseInWizard(page, "Ship hello", workspace, request);
   await expect(page.locator(".run-head")).toContainText("Done", { timeout: 180_000 });
 }
 

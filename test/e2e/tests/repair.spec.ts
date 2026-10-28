@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { apiCall, ensureNotesWorkspace, importLoop, loginAs } from "../fixtures.js";
+import { apiCall, ensureNotesWorkspace, importLoop, loginAs, raiseInWizard } from "../fixtures.js";
 
 // Passes when proving on main; on a Run's branch it fails until the repair turn creates fixed.txt.
 const START_STEP = [
@@ -42,11 +42,7 @@ test("failed start steps get one Setup repair turn, shown as its own row before 
     .toBe(true);
   await importLoop(page, LOOP);
 
-  await page.goto("/raise");
-  await page.getByLabel("Loop").selectOption({ label: "Work after setup" });
-  await page.getByLabel("Workspace").selectOption({ label: "drifted" });
-  await page.getByLabel("Request").fill("Work despite drift");
-  await page.getByRole("button", { name: "Raise", exact: true }).click();
+  await raiseInWizard(page, "Work after setup", "drifted", "Work despite drift");
   await expect(page.locator(".run-head")).toContainText("Done", { timeout: 180_000 });
   const tree = page.getByRole("navigation", { name: "Steps" });
   const rows = tree.locator(".step");

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { createRootRoute, createRoute, createRouter, Navigate, Outlet, useParams } from "@tanstack/react-router";
+import { Navigate, Outlet, createRootRoute, createRoute, createRouter, useParams, useSearch } from "@tanstack/react-router";
 import { api, ApiError, setCsrfToken, type Me } from "./api.js";
 import { AdminLayout } from "./pages/admin/AdminLayout.js";
 import { Audit } from "./pages/admin/Audit.js";
@@ -15,7 +15,7 @@ import { Placeholder } from "./pages/Placeholder.js";
 import { Shell } from "./shell/Shell.js";
 import { InboxPage } from "./pages/inbox/InboxPage.js";
 import { LoopPage } from "./pages/loops/LoopPage.js";
-import { RaiseForm } from "./pages/runs/RaiseForm.js";
+import { RaiseStart, RaiseWizard } from "./pages/raise/RaiseWizard.js";
 import { RunPage } from "./pages/runs/RunPage.js";
 import { RunsList } from "./pages/runs/RunsList.js";
 import { LoopsList } from "./pages/loops/LoopsList.js";
@@ -66,6 +66,16 @@ function LoopRoute() {
   return <LoopPage key={id} id={id} />;
 }
 
+function RaiseRoute() {
+  const search = useSearch({ strict: false }) as { loop?: string };
+  return <RaiseStart key={search.loop ?? "free"} pinnedLoopId={search.loop} />;
+}
+
+function RaiseWizardRoute() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  return <RaiseWizard key={id} id={id} />;
+}
+
 function ConversationRoute() {
   const { id } = useParams({ strict: false }) as { id: string };
   return <ConversationPage key={id} id={id} />;
@@ -80,7 +90,8 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   appRoute.addChildren([
     page("/", "My work"),
-    createRoute({ getParentRoute: () => appRoute, path: "/raise", component: RaiseForm }),
+    createRoute({ getParentRoute: () => appRoute, path: "/raise", component: RaiseRoute }),
+    createRoute({ getParentRoute: () => appRoute, path: "/raise/$id", component: RaiseWizardRoute }),
     createRoute({ getParentRoute: () => appRoute, path: "/runs/$id", component: RunRoute }),
     createRoute({ getParentRoute: () => appRoute, path: "/inbox", component: InboxPage }),
     createRoute({ getParentRoute: () => appRoute, path: "/runs", component: RunsList }),

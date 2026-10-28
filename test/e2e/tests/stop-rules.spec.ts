@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ensureNotesWorkspace, importLoop, loginAs } from "../fixtures.js";
+import { ensureNotesWorkspace, importLoop, loginAs, raiseInWizard } from "../fixtures.js";
 
 const LOOP = `oneLoop: 1
 name: Never green
@@ -26,11 +26,7 @@ test("a Stop rule pauses the Run with its meter full, and Give up fails it", asy
   await loginAs(page, "github", "first-admin");
   await ensureNotesWorkspace(page);
   await importLoop(page, LOOP);
-  await page.goto("/raise");
-  await page.getByLabel("Loop").selectOption({ label: "Never green" });
-  await page.getByLabel("Workspace").selectOption({ label: "notes" });
-  await page.getByLabel("Request").fill("Try to go green");
-  await page.getByRole("button", { name: "Raise", exact: true }).click();
+  await raiseInWizard(page, "Never green", "notes", "Try to go green");
   await expect(page.locator(".run-head")).toContainText("Paused · inbox", { timeout: 180_000 });
   await expect(page.getByLabel("Failed Proofs: 1 of 1")).toBeVisible();
   await expect(page.locator(".run-rail")).toContainText("Its step failed its Proof too many times");

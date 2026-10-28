@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ensureNotesWorkspace, importLoop, invite, loginAs } from "../fixtures.js";
+import { ensureNotesWorkspace, importLoop, invite, loginAs, raiseInWizard } from "../fixtures.js";
 
 const LOOP = `oneLoop: 1
 name: Plan for approval
@@ -34,11 +34,7 @@ test("the Owner approves a step's output and Proposal from the Run page", async 
 
   const owner = await browser.newPage();
   await loginAs(owner, "github", "approver");
-  await owner.goto("/raise");
-  await owner.getByLabel("Loop").selectOption({ label: "Plan for approval" });
-  await owner.getByLabel("Workspace").selectOption({ label: "notes" });
-  await owner.getByLabel("Request").fill("Plan the work");
-  await owner.getByRole("button", { name: "Raise", exact: true }).click();
+  await raiseInWizard(owner, "Plan for approval", "notes", "Plan the work");
   await expect(owner.locator(".run-head")).toContainText("Paused · inbox", { timeout: 180_000 });
   const rail = owner.locator(".run-rail");
   await expect(rail.getByText("If you approve, one-loop will push the Run's branch").first()).toBeVisible();

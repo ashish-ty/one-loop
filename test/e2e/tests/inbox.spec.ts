@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ensureNotesWorkspace, importLoop, invite, loginAs } from "../fixtures.js";
+import { ensureNotesWorkspace, importLoop, invite, loginAs, raiseInWizard } from "../fixtures.js";
 
 const LOOP = `oneLoop: 1
 name: Ask then write
@@ -30,11 +30,7 @@ test("a Run pauses for the Owner's answer in the Inbox and resumes to Done", asy
 
   const owner = await browser.newPage();
   await loginAs(owner, "github", "answerer");
-  await owner.goto("/raise");
-  await owner.getByLabel("Loop").selectOption({ label: "Ask then write" });
-  await owner.getByLabel("Workspace").selectOption({ label: "notes" });
-  await owner.getByLabel("Request").fill("Greet someone");
-  await owner.getByRole("button", { name: "Raise", exact: true }).click();
+  await raiseInWizard(owner, "Ask then write", "notes", "Greet someone");
   await expect(owner.locator(".run-head")).toContainText("Paused · inbox", { timeout: 180_000 });
 
   // The Run page rail shows the item to its Owner; the badge counts it.

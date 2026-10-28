@@ -22,7 +22,7 @@ steps:
       - command: test -f note.txt
 `;
 
-test("a Contributor raises a one-step Loop through the form and it runs to Done", async ({ page, browser }) => {
+test("a Contributor raises a one-step Loop through the wizard and it runs to Done", async ({ page, browser }) => {
   test.setTimeout(300_000);
   await loginAs(page, "github", "first-admin");
   await ensureNotesWorkspace(page);
@@ -37,10 +37,14 @@ test("a Contributor raises a one-step Loop through the form and it runs to Done"
   const contributor = await browser.newPage();
   await loginAs(contributor, "github", "raiser");
   await contributor.getByRole("link", { name: "＋ Raise" }).click();
-  await contributor.getByLabel("Loop").selectOption({ label: "Write a note" });
-  await contributor.getByLabel("Workspace").selectOption({ label: "notes" });
-  await contributor.getByLabel("Request").fill("Write a hello note");
-  await contributor.getByRole("button", { name: "Raise", exact: true }).click();
+  await contributor.getByRole("radio").filter({ has: contributor.getByText("Write a note", { exact: true }) }).click();
+  await contributor.getByRole("button", { name: "Continue" }).click();
+  await contributor.getByRole("button", { name: "Skip to review" }).click();
+  const card = contributor.getByRole("article", { name: "Brief" });
+  await card.getByLabel("Request").fill("Write a hello note");
+  await card.getByLabel("Workspace").selectOption({ label: "notes" });
+  await card.getByRole("button", { name: "Approve & raise" }).click();
+  await card.getByRole("link", { name: /Open Run/ }).click();
   await expect(contributor).toHaveURL(/\/runs\/[0-9a-f-]{36}/);
   await expect(contributor.locator(".run-head").getByText("Done", { exact: true })).toBeVisible({ timeout: 180_000 });
   await expect(contributor.locator(".run-rail").getByText(/wrote note.txt/)).toBeVisible();

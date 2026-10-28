@@ -3,6 +3,7 @@ import { z } from "zod";
 import { member } from "../auth/plugin.js";
 import type { AppDeps } from "../context.js";
 import { fail, typed } from "../http.js";
+import { raiseBrief, updateBrief } from "./briefs.js";
 import { CONVERSATION_KINDS, GrillingError } from "./service.js";
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -41,6 +42,34 @@ export async function conversationRoutes(app: FastifyInstance, deps: AppDeps): P
       await g.keepGoing(req.params.id, member(req));
       return reply.code(204).send();
     }),
+  );
+
+  r.post("/api/conversations/:id/review", { config: { access: "grilling.use" }, schema: { params: idParams } }, (req, reply) =>
+    handle(reply, async () => {
+      await g.toReview(req.params.id, member(req));
+      return reply.code(204).send();
+    }),
+  );
+
+  r.post("/api/conversations/:id/use-do-a-task", { config: { access: "grilling.use" }, schema: { params: idParams } }, (req, reply) =>
+    handle(reply, async () => {
+      await g.useDoATask(req.params.id, member(req));
+      return reply.code(204).send();
+    }),
+  );
+
+  r.patch(
+    "/api/briefs/:id",
+    { config: { access: "run.raise" }, schema: { params: idParams, body: z.object({ requestText: z.string().max(50_000).optional(), inputs: z.record(z.unknown()).optional(), decisions: z.array(z.string().max(2000)).max(100).optional(), workspaceId: z.string().uuid().nullable().optional() }) } },
+    (req, reply) =>
+      handle(reply, async () => {
+        await updateBrief(deps, req.params.id, member(req), req.body);
+        return reply.code(204).send();
+      }),
+  );
+
+  r.post("/api/briefs/:id/raise", { config: { access: "run.raise" }, schema: { params: idParams } }, (req, reply) =>
+    handle(reply, async () => reply.code(201).send(await raiseBrief(deps, req.params.id, member(req)))),
   );
 
   r.patch("/api/conversations/:id", { config: { access: "grilling.use" }, schema: { params: idParams, body: z.object({ workspaceId: z.string().uuid().nullable() }) } }, (req, reply) =>

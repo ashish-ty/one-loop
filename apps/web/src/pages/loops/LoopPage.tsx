@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { can } from "@one-loop/domain";
 import { api } from "../../api.js";
 import { ago } from "../../format.js";
@@ -25,6 +26,10 @@ export function LoopPage({ id }: { id: string }) {
         {loop.name} <span className="pill">{HOME[loop.home]}</span> <span className="muted small">v{loop.latestVersion}</span>
       </h1>
       {loop.description && <p>{loop.description}</p>}
+      {/* Opens the Raise wizard with this Loop pinned. */}
+      <Link to="/raise" search={{ loop: loop.id }}>
+        <button className="primary">Raise</button>
+      </Link>
       <div className="sect">Inputs</div>
       <p className="small">{loop.inputs.map((i) => `${i.name} (${i.type}${i.required ? ", required" : ""})`).join(" · ") || "Only the request."}</p>
       <div className="sect">History</div>

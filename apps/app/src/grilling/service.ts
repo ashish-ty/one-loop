@@ -5,6 +5,7 @@ import { getSettings } from "../instance/settings.js";
 import { QUEUES } from "../jobs.js";
 import { redact } from "../redact.js";
 import { GrillingCapacityError, grillingOwner, removeGrillingVolumes, startGrillingContainer, stopGrillingContainer } from "./container.js";
+import { briefsView } from "./briefs.js";
 import { parseReply, REPLY_FIELDS } from "./replies.js";
 
 type ConversationRow = typeof schema.conversations.$inferSelect;
@@ -88,16 +89,74 @@ export class GrillingService {
     }
     const [c] = await this.deps.db
       .insert(schema.conversations)
-      .values({ memberId: member.id, kind: input.kind ?? "raise", title: input.title ?? "New conversation", pinnedLoopId: input.pinnedLoopId ?? null, workspaceId: input.workspaceId ?? null, harness, model: s.grillingModel })
+      .values({ memberId: member.id, kind: input.kind ?? "raise", title: input.title ?? "New conversation", pinnedLoopId: input.pinnedLoopId ?? null, workspaceId: input.workspaceId ?? null, harness, model: s.grillingModel, stage: "questions" })
       .returning();
+    // A pinned Loop with Grilling off never starts a session: straight to Review.
+    if (c!.pinnedLoopId && (await this.loopOf(c!.pinnedLoopId))?.def.grilling === "off") {
+      await this.ensureBrief(c!, c!.pinnedLoopId);
+      return (await this.setStage(c!.id, "review"))!;
+    }
     return c!;
+  }
+
+  private async loopOf(loopId: string) {
+    const [row] = await this.deps.db
+      .select({ loop: schema.loops, version: schema.loopVersions })
+      .from(schema.loops)
+      .innerJoin(schema.loopVersions, and(eq(schema.loopVersions.loopId, schema.loops.id), eq(schema.loopVersions.version, schema.loops.latestVersion)))
+      .where(eq(schema.loops.id, loopId));
+    return row ? { ...row, def: row.version.definition as { grilling?: string; inputs?: Array<{ name: string }> } } : null;
+  }
+
+  private async setStage(id: string, stage: string): Promise<ConversationRow | null> {
+    const [c] = await this.deps.db.update(schema.conversations).set({ stage, lastActivityAt: new Date() }).where(eq(schema.conversations.id, id)).returning();
+    return c ?? null;
+  }
+
+  /** The Conversation's pending Brief on this Loop, made from the Member's first message if there's none yet. */
+  private async ensureBrief(c: ConversationRow, loopId: string): Promise<void> {
+    const loop = await this.loopOf(loopId);
+    if (!loop) throw new GrillingError(404, "loop_not_found", "No such Loop.");
+    const [pending] = await this.deps.db.select().from(schema.briefs).where(and(eq(schema.briefs.conversationId, c.id), eq(schema.briefs.state, "pending")));
+    if (pending) {
+      if (pending.loopVersionId !== loop.version.id) await this.deps.db.update(schema.briefs).set({ loopVersionId: loop.version.id }).where(eq(schema.briefs.id, pending.id));
+      return;
+    }
+    const [first] = await this.deps.db
+      .select({ text: schema.conversationMessages.text })
+      .from(schema.conversationMessages)
+      .where(and(eq(schema.conversationMessages.conversationId, c.id), eq(schema.conversationMessages.role, "member")))
+      .orderBy(asc(schema.conversationMessages.at))
+      .limit(1);
+    const requestText = first?.text ?? "";
+    await this.deps.db.insert(schema.briefs).values({ conversationId: c.id, loopVersionId: loop.version.id, workspaceId: c.workspaceId, requestText, inputs: { request: requestText }, decisions: [], createdBy: c.memberId, state: "pending" });
+  }
+
+  /** Skip to review, or Go to review at the cap: the Brief so far, on the pinned or chosen Loop. */
+  async toReview(id: string, member: Member): Promise<void> {
+    const c = await this.mine(id, member);
+    if (c.status === "thinking") throw new GrillingError(409, "busy", "Wait for Grilling's answer first.");
+    const [pending] = await this.deps.db.select().from(schema.briefs).where(and(eq(schema.briefs.conversationId, id), eq(schema.briefs.state, "pending")));
+    if (!pending && !c.pinnedLoopId) throw new GrillingError(409, "no_loop", "Grilling hasn't chosen a Loop yet. Answer its question, or pick a Loop.");
+    if (!pending) await this.ensureBrief(c, c.pinnedLoopId!);
+    await this.setStage(id, "review");
+  }
+
+  /** No Loop fits, and the Member chose the Do a task Starter Loop. A pinned Loop is never swapped. */
+  async useDoATask(id: string, member: Member): Promise<void> {
+    const c = await this.mine(id, member);
+    if (c.pinnedLoopId) throw new GrillingError(409, "pinned", "This Conversation's Loop is pinned.");
+    const [loop] = await this.deps.db.select().from(schema.loops).where(and(eq(schema.loops.home, "starter"), sql`lower(${schema.loops.name}) = 'do a task'`));
+    if (!loop) throw new GrillingError(404, "loop_not_found", "The Do a task Starter Loop isn't installed.");
+    await this.ensureBrief(c, loop.id);
+    await this.setStage(id, "review");
   }
 
   async get(id: string, member: Member) {
     const c = await this.mine(id, member);
     const messages = await this.deps.db.select().from(schema.conversationMessages).where(eq(schema.conversationMessages.conversationId, id)).orderBy(asc(schema.conversationMessages.at));
     const s = await getSettings(this.deps.db);
-    const briefs = await this.deps.db.select().from(schema.briefs).where(eq(schema.briefs.conversationId, id)).orderBy(asc(schema.briefs.createdAt));
+    const briefs = await briefsView(this.deps, id);
     return { conversation: { ...c, capUsd: capOf(s.grillingCostCapUsd, c), capMinutes: capOf(s.grillingTimeCapMinutes, c) }, messages, briefs };
   }
 
@@ -171,6 +230,7 @@ export class GrillingService {
     const visible = loops.filter((l) => (l.home === "personal" ? l.ownerId === conv.memberId : !l.hidden)).map((l) => `- ${l.name}${l.home === "personal" ? " (personal)" : ""}`);
     const workspaces = await this.deps.db.select({ id: schema.workspaces.id, name: schema.workspaces.name }).from(schema.workspaces).orderBy(asc(schema.workspaces.name));
     const chosen = workspaces.find((w) => w.id === conv.workspaceId);
+    const pinned = conv.pinnedLoopId ? await this.loopOf(conv.pinnedLoopId) : null;
     const history = await this.deps.db.select().from(schema.conversationMessages).where(eq(schema.conversationMessages.conversationId, conv.id)).orderBy(asc(schema.conversationMessages.at));
     const recap = history.slice(0, -1).slice(-30).map((m) => `${m.role}: ${m.text}`).join("\n");
     return [
@@ -178,6 +238,7 @@ export class GrillingService {
       `Loops you can raise:\n${visible.join("\n") || "- (none yet)"}`,
       `Workspaces:\n${workspaces.map((w) => `- ${w.name}`).join("\n") || "- (none yet)"}`,
       chosen ? `This Conversation's Workspace is ${chosen.name}; its repos are read-only under /workspace.` : "No Workspace is chosen yet.",
+      pinned ? `The Loop is pinned to ${pinned.loop.name}: every Brief uses it. Its inputs: ${(pinned.def.inputs ?? []).map((i) => i.name).join(", ") || "none"}.` : "",
       recap ? `# The Conversation so far\n${recap}` : "",
     ]
       .filter(Boolean)
@@ -233,13 +294,13 @@ export class GrillingService {
     if (over) await this.note(id, "system", "cap", cap === "ended" ? "Grilling reached its cap a second time and has ended. The draft is kept." : "Grilling reached its cost or time cap. Keep going once, or carry on with the draft.");
   }
 
-  /** A Brief update fills the Conversation's pending Brief for the named Loop (or the pinned one). */
+  /** A Brief update fills the Conversation's pending Brief: on the pinned Loop always, else the one Grilling names. */
   private async upsertBrief(c: ConversationRow, data: Record<string, unknown>): Promise<void> {
     const name = typeof data.loop === "string" ? data.loop : null;
-    const [loop] = name
-      ? await this.deps.db.select().from(schema.loops).where(sql`lower(${schema.loops.name}) = lower(${name})`)
-      : c.pinnedLoopId
-        ? await this.deps.db.select().from(schema.loops).where(eq(schema.loops.id, c.pinnedLoopId))
+    const [loop] = c.pinnedLoopId
+      ? await this.deps.db.select().from(schema.loops).where(eq(schema.loops.id, c.pinnedLoopId))
+      : name
+        ? await this.deps.db.select().from(schema.loops).where(sql`lower(${schema.loops.name}) = lower(${name})`)
         : [];
     if (!loop || loop.latestVersion === 0 || (loop.home === "personal" && loop.ownerId !== c.memberId)) return;
     const [version] = await this.deps.db.select().from(schema.loopVersions).where(and(eq(schema.loopVersions.loopId, loop.id), eq(schema.loopVersions.version, loop.latestVersion)));
@@ -254,6 +315,8 @@ export class GrillingService {
     const [pending] = await this.deps.db.select().from(schema.briefs).where(and(eq(schema.briefs.conversationId, c.id), eq(schema.briefs.state, "pending"), eq(schema.briefs.loopVersionId, version!.id)));
     if (pending) await this.deps.db.update(schema.briefs).set(values).where(eq(schema.briefs.id, pending.id));
     else await this.deps.db.insert(schema.briefs).values({ ...values, conversationId: c.id, createdBy: c.memberId, state: "pending" });
+    // Each Brief follows its Loop's Grilling: off goes straight to Review.
+    if ((version!.definition as { grilling?: string }).grilling === "off") await this.setStage(c.id, "review");
   }
 
   /** Keep going: once per session, the cap allows as much again. */

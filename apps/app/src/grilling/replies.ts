@@ -12,7 +12,8 @@ export const REPLY_FIELDS: Record<string, string> = {
 };
 
 const DATA: Record<ReplyKind, z.ZodTypeAny> = {
-  question: z.object({}).passthrough().optional(),
+  /** noFit: no Loop fits; the wizard offers Draft a Loop or Do a task. */
+  question: z.object({ noFit: z.boolean().optional() }).passthrough().optional(),
   brief_update: z.object({
     loop: z.string().max(120).optional(),
     requestText: z.string().min(1).max(50_000),
@@ -56,6 +57,6 @@ export function parseReply(output: Record<string, unknown> | null, fallbackText:
   }
   const parsed = DATA[kind].safeParse(raw);
   if (!parsed.success) return { kind: "text", text, data: null, problem: `${kind} data: ${parsed.error.issues.map((i) => `${i.path.join(".") || "data"} ${i.message}`).join("; ")}` };
-  const data = kind === "question" ? { suggestions } : (parsed.data as Record<string, unknown>);
+  const data = kind === "question" ? { suggestions, ...((parsed.data as { noFit?: boolean } | undefined)?.noFit ? { noFit: true } : {}) } : (parsed.data as Record<string, unknown>);
   return { kind, text, data, problem: null };
 }

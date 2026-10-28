@@ -28,9 +28,16 @@ export function ConversationsList() {
           {(list.data?.conversations ?? []).map((c) => (
             <tr key={c.id}>
               <td>
-                <Link to="/conversations/$id" params={{ id: c.id }}>
-                  {c.title}
-                </Link>
+                {/* A Raise Conversation reopens in the wizard, at its stage. */}
+                {c.kind === "raise" ? (
+                  <Link to="/raise/$id" params={{ id: c.id }}>
+                    {c.title}
+                  </Link>
+                ) : (
+                  <Link to="/conversations/$id" params={{ id: c.id }}>
+                    {c.title}
+                  </Link>
+                )}
               </td>
               <td className="small muted">{c.kind.replace(/_/g, " ")}</td>
               <td className="small">{c.pendingBriefs ? `${c.pendingBriefs} pending Brief${c.pendingBriefs > 1 ? "s" : ""}` : ""}</td>

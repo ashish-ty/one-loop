@@ -4,6 +4,7 @@ import { aliasedTable, and, asc, desc, eq, gt, inArray, schema, type SQL } from 
 import { member } from "../auth/plugin.js";
 import type { AppDeps } from "../context.js";
 import { fail, typed } from "../http.js";
+import { readFullPayload } from "./live.js";
 import { RaiseError, raiseRun } from "./raise.js";
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -80,13 +81,69 @@ export async function runRoutes(app: FastifyInstance, deps: AppDeps): Promise<vo
   });
 
   r.get("/api/runs/:id/events", { config: { access: "member" }, schema: { params: idParams, querystring: z.object({ after: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(5000).default(1000) }) } }, async (req) => {
-    const rows = await db
-      .select()
-      .from(schema.runEvents)
-      .where(and(eq(schema.runEvents.runId, req.params.id), gt(schema.runEvents.seq, req.query.after)))
-      .orderBy(asc(schema.runEvents.seq))
-      .limit(req.query.limit);
-    return { events: rows.map((e) => ({ seq: e.seq, kind: e.kind, source: e.source, payload: e.payload, at: e.at })) };
+    return { events: await eventsAfter(deps, req.params.id, req.query.after, req.query.limit) };
+  });
+}
+
+/** Reads events after a seq, for SSE replay and polling. */
+async function eventsAfter(deps: AppDeps, runId: string, after: number, limit = 1000) {
+  const rows = await deps.db
+    .select()
+    .from(schema.runEvents)
+    .where(and(eq(schema.runEvents.runId, runId), gt(schema.runEvents.seq, after)))
+    .orderBy(asc(schema.runEvents.seq))
+    .limit(limit);
+  return rows.map((e) => ({ seq: e.seq, kind: e.kind, source: e.source, payload: e.payload, at: e.at }));
+}
+
+/** Live activity over SSE: replays from Last-Event-ID, then follows NOTIFY. Every Member may watch any Run. */
+export async function runStreamRoutes(app: FastifyInstance, deps: AppDeps): Promise<void> {
+  const r = typed(app);
+  r.get("/api/runs/:id/stream", { config: { access: "member" }, schema: { params: idParams, querystring: z.object({ after: z.coerce.number().int().min(0).optional() }) } }, async (req, reply) => {
+    const [run] = await deps.db.select({ id: schema.runs.id }).from(schema.runs).where(eq(schema.runs.id, req.params.id));
+    if (!run) return fail(reply, 404, "not_found", "No such Run.");
+    const header = Number(req.headers["last-event-id"]);
+    let last = Number.isFinite(header) && header > 0 ? header : (req.query.after ?? 0);
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", "x-accel-buffering": "no" });
+    let closed = false;
+    let pumping = false;
+    let again = false;
+    const pump = async () => {
+      if (pumping) {
+        again = true;
+        return;
+      }
+      pumping = true;
+      try {
+        do {
+          again = false;
+          for (;;) {
+            const batch = await eventsAfter(deps, run.id, last, 500);
+            if (closed || batch.length === 0) break;
+            for (const e of batch) res.write(`id: ${e.seq}\nevent: run\ndata: ${JSON.stringify(e)}\n\n`);
+            last = batch.at(-1)!.seq;
+          }
+        } while (again && !closed);
+      } finally {
+        pumping = false;
+      }
+    };
+    const unsubscribe = await deps.runEvents.subscribe(run.id, () => void pump());
+    const heartbeat = setInterval(() => res.write(": keep-alive\n\n"), 15_000);
+    req.raw.on("close", () => {
+      closed = true;
+      clearInterval(heartbeat);
+      unsubscribe();
+    });
+    await pump();
+  });
+
+  r.get("/api/runs/:id/events/:key/full", { config: { access: "member" }, schema: { params: idParams.extend({ key: z.string().regex(/^[a-z]+-[0-9]+$/) }) } }, async (req, reply) => {
+    const full = readFullPayload(deps.config.dataDir, req.params.id, req.params.key);
+    if (full === null) return fail(reply, 404, "not_found", "That payload isn't kept any more.");
+    return reply.header("content-type", "application/json").send(full);
   });
 }
 

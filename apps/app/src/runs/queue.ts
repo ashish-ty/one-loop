@@ -25,6 +25,7 @@ export type StopCheck = () => Promise<string | null>;
  */
 export class RunQueue {
   private timer: NodeJS.Timeout | null = null;
+  private closed = false;
   private ticking: Promise<TickResult> | null = null;
   private readonly onAdmitted: AdmittedHandler[] = [];
   stopChecks: StopCheck[] = [];
@@ -148,6 +149,7 @@ export class RunQueue {
 
   /** Runs a tick soon, e.g. after a release or a new Run. */
   kick(): void {
+    if (this.closed) return;
     setImmediate(() => void this.tick().catch((e: unknown) => console.error("queue tick failed", e)));
   }
 
@@ -158,6 +160,12 @@ export class RunQueue {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+  }
+
+  /** No more ticks of any kind; for shutdown. */
+  close(): void {
+    this.stop();
+    this.closed = true;
   }
 
   /** Queue depth and how long the head has waited, for the status page. */

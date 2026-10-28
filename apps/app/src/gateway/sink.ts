@@ -1,6 +1,7 @@
 import { eq, schema, sql, type Db } from "@one-loop/db";
 import type { Owner, RunnerEvent } from "@one-loop/protocol";
 import { lockRunEvents } from "../runs/events.js";
+import { capPayload } from "../runs/live.js";
 
 export type StoreResult = "stored" | "duplicate" | "gap";
 
@@ -15,7 +16,10 @@ export interface EventSink {
  * A replayed seq is a duplicate; a skipped one is a gap the runner must fill first.
  */
 export class DbEventSink implements EventSink {
-  constructor(private readonly db: Db) {}
+  constructor(
+    private readonly db: Db,
+    private readonly dataDir = "/var/lib/one-loop",
+  ) {}
 
   async lastSeq(owner: Owner): Promise<number> {
     const [row] = await this.db
@@ -40,7 +44,7 @@ export class DbEventSink implements EventSink {
         await lockRunEvents(tx, owner.id);
         await tx.execute(sql`
           insert into run_events (run_id, seq, source, kind, payload, at)
-          values (${owner.id}, coalesce((select max(seq) from run_events where run_id = ${owner.id}), 0) + 1, 'runner', ${event.kind}, ${JSON.stringify(event.payload ?? null)}::jsonb, ${event.at})`);
+          values (${owner.id}, coalesce((select max(seq) from run_events where run_id = ${owner.id}), 0) + 1, 'runner', ${event.kind}, ${JSON.stringify(capPayload(this.dataDir, owner.id, `runner-${event.seq}`, event.payload) ?? null)}::jsonb, ${event.at})`);
         await tx.execute(sql`select pg_notify('run_events', ${`${owner.id}:${event.seq}`})`);
       }
       await tx

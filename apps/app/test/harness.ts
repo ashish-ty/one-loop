@@ -99,6 +99,7 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}, optio
     github: { appId: fake.github.config.appId, appSlug: fake.github.config.appSlug, clientId: "x", clientSecretFile: "x", privateKeyFile: "x", apiUrl: fake.github.config.apiUrl, webUrl: fake.github.config.webUrl },
     gitlab: { baseUrl: fake.gitlab.config.baseUrl, clientId: "x", clientSecretFile: "x" },
     testMode: true,
+    dataDir: mkdtempSync(join(tmpdir(), "ol-data-")),
     instanceId,
     runBaseImage: RUN_BASE_TEST_IMAGE,
     ...(launcher ? { launcherSocket: launcher.socket } : {}),
@@ -150,7 +151,9 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}, optio
     login,
     member,
     stop: async () => {
+      deps.queue.close();
       await app.close();
+      await deps.runEvents.stop();
       await deps.jobs.stop();
       await launcher?.stop();
       await pool.end();

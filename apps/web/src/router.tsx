@@ -13,6 +13,7 @@ import { Shell } from "./shell/Shell.js";
 import { LoopPage } from "./pages/loops/LoopPage.js";
 import { RaiseForm } from "./pages/runs/RaiseForm.js";
 import { RunPage } from "./pages/runs/RunPage.js";
+import { RunsList } from "./pages/runs/RunsList.js";
 import { LoopsList } from "./pages/loops/LoopsList.js";
 import { WorkspacePage } from "./pages/workspaces/WorkspacePage.js";
 import { WorkspacesList } from "./pages/workspaces/WorkspacesList.js";
@@ -73,7 +74,7 @@ const routeTree = rootRoute.addChildren([
     createRoute({ getParentRoute: () => appRoute, path: "/raise", component: RaiseForm }),
     createRoute({ getParentRoute: () => appRoute, path: "/runs/$id", component: RunRoute }),
     page("/inbox", "Inbox"),
-    page("/runs", "Runs"),
+    createRoute({ getParentRoute: () => appRoute, path: "/runs", component: RunsList }),
     page("/conversations", "Conversations"),
     page("/maps", "Maps"),
     createRoute({ getParentRoute: () => appRoute, path: "/loops", component: LoopsList }),

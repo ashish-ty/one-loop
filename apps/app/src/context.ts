@@ -9,6 +9,7 @@ import type { Gateway } from "./gateway/gateway.js";
 import type { Jobs } from "./jobs.js";
 import type { ProxyMetrics } from "./proxy/proxy.js";
 import type { RunEngine } from "./runs/engine.js";
+import type { RunEventHub } from "./runs/live.js";
 import type { RunQueue } from "./runs/queue.js";
 import type { TokenStore } from "./tokens.js";
 import type { SnapshotBuilder } from "./workspaces/builder.js";
@@ -35,6 +36,7 @@ export interface AppDeps {
   proxyMetrics: ProxyMetrics;
   queue: RunQueue;
   engine: RunEngine;
+  runEvents: RunEventHub;
 }
 
 export function publicUrl(config: InstallConfig): string {

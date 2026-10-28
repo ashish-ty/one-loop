@@ -54,6 +54,30 @@ test("a Contributor raises a one-step Loop through the form and it runs to Done"
   await contributor.getByLabel("Request").fill("Write a hello note");
   await contributor.getByRole("button", { name: "Raise", exact: true }).click();
   await expect(contributor).toHaveURL(/\/runs\/[0-9a-f-]{36}/);
-  await expect(contributor.getByText("Done", { exact: true })).toBeVisible({ timeout: 180_000 });
-  await expect(contributor.getByText(/wrote note.txt/)).toBeVisible();
+  await expect(contributor.locator(".run-head").getByText("Done", { exact: true })).toBeVisible({ timeout: 180_000 });
+  await expect(contributor.locator(".run-rail").getByText(/wrote note.txt/)).toBeVisible();
+
+  // The live activity log renders ACP updates directly, and a reload replays it with no gaps or duplicates.
+  const activity = contributor.getByLabel("Activity");
+  await expect(activity.getByText("writing", { exact: true })).toHaveCount(1);
+  await expect(activity.getByText(/State: done/)).toBeVisible();
+  await contributor.reload();
+  await expect(activity.getByText(/State: done/)).toBeVisible();
+  await expect(activity.getByText("writing", { exact: true })).toHaveCount(1);
+  await expect(activity.getByText(/State: running/)).toHaveCount(1);
+
+  // Pin the log to the Pass, then follow live again.
+  await contributor.getByRole("button", { name: /Pass 1/ }).click();
+  await expect(activity.getByText(/State: done/)).toHaveCount(0);
+  await contributor.getByRole("button", { name: "Follow live" }).click();
+  await expect(activity.getByText(/State: done/)).toBeVisible();
+
+  // Every Member sees every Run; the list filters by mine and state.
+  await page.goto("/runs");
+  await expect(page.getByRole("link", { name: /Write a hello note/ })).toBeVisible();
+  await page.getByLabel("Mine").check();
+  await expect(page.getByRole("link", { name: /Write a hello note/ })).toHaveCount(0);
+  await page.getByLabel("Mine").uncheck();
+  await page.getByLabel("State").selectOption("failed");
+  await expect(page.getByRole("link", { name: /Write a hello note/ })).toHaveCount(0);
 });

@@ -71,3 +71,22 @@ pre.log { background: #16161a; color: #e6e6e6; font-family: var(--mono); font-si
 .pill.snap-never-built { background: #eee; color: var(--muted); }
 a.loop-tile { color: var(--ink); display: grid; gap: 4px; }
 a.loop-tile:hover { border-color: var(--accent); }
+.run-page { padding: 16px 20px 40px; display: grid; gap: 10px; height: 100%; grid-template-rows: auto 1fr; }
+.run-cols { display: grid; grid-template-columns: 240px minmax(0, 1fr) 300px; gap: 12px; min-height: 0; }
+@media (max-width: 1100px) { .run-cols { grid-template-columns: 1fr; } }
+.step-tree, .run-rail, .activity { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow: auto; }
+.activity { max-height: calc(100vh - 160px); }
+.step { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.pass-row { display: block; width: 100%; text-align: left; margin-top: 4px; border-color: transparent; background: transparent; padding: 3px 6px; }
+.pass-row.on { background: var(--accent-soft); }
+.act-group { margin-bottom: 10px; }
+.act-head { font-weight: 700; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 6px 0; }
+.act-message { white-space: pre-wrap; padding: 4px 0; }
+.act-thought { white-space: pre-wrap; padding: 4px 0; color: var(--muted); font-style: italic; }
+.act-tool { padding: 4px 0; border-left: 3px solid var(--line); padding-left: 8px; margin: 4px 0; }
+.act-event { font-size: 12px; padding: 2px 0; color: var(--muted); }
+.act-event.tone-bad { color: var(--bad); }
+.act-event.tone-ok { color: var(--ok); }
+.pill.tool-completed { background: var(--ok-soft); color: var(--ok); }
+.pill.tool-failed { background: var(--bad-soft); color: var(--bad); }
+.meter { font-size: 13px; padding: 4px 0; }

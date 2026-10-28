@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "playwright test",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint tests *.ts"
+    "lint": "eslint tests *.ts",
+    "e2e": "playwright test"
   },
   "devDependencies": {
     "@one-loop/test-support": "workspace:*",

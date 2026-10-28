@@ -59,8 +59,10 @@ async function main(): Promise<void> {
   await app.listen({ host: config.listen.host, port: config.listen.port });
 
   const shutdown = async (): Promise<void> => {
+    deps.queue.close();
     await app.close();
     await orchestrator.stop();
+    await deps.runEvents.stop();
     await deps.jobs.stop();
     await pool.end();
     process.exit(0);

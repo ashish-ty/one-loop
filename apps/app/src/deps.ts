@@ -16,6 +16,7 @@ import { DbEventSink } from "./gateway/sink.js";
 import { TokenStore } from "./tokens.js";
 import { ProxyMetrics } from "./proxy/proxy.js";
 import { RunEngine } from "./runs/engine.js";
+import { RunEventHub } from "./runs/live.js";
 import { RunQueue } from "./runs/queue.js";
 
 /** Wires the services every API route shares. One place, for main.ts and the test harness alike. */
@@ -36,7 +37,8 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
     launcher: new LauncherClient(config.launcherSocket),
     jobs: new Jobs(config.databaseUrl),
     tokens,
-    gateway: new Gateway(tokens, new DbEventSink(db)),
+    gateway: new Gateway(tokens, new DbEventSink(db, config.dataDir)),
+    runEvents: new RunEventHub(pool),
     proxyMetrics: new ProxyMetrics(),
   } as AppDeps;
   deps.snapshots = new SnapshotBuilder(deps);

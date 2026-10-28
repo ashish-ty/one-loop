@@ -27,6 +27,7 @@ interface RunPageData {
   openItem: { id: string; kind: string; payload: Record<string, unknown>; expiresAt: string | null } | null;
   meters: { costUsd: number; budgetUsd: number; runningMs: number; runningLimitMs: number; failedProofs: number; maxFailedProofs: number | null; maxPasses: number | null } | null;
   notes: Note[];
+  previews: Array<{ name: string; url: string }>;
   proposals: Array<{ id: string; action: string; state: string; summary: string; result: Record<string, unknown> | null }>;
   brief: { requestText: string; decisions: string[]; inputs: Record<string, unknown> };
   definition: { steps: StepDef[]; stopRules?: { maxCostUsd?: number } };
@@ -136,6 +137,17 @@ export function RunPage({ id }: { id: string }) {
                     {p.state === "recorded" ? `If you approve, one-loop will ${p.summary}` : `Approved: one-loop will ${p.summary}`}
                   </div>
                 ))}
+            </>
+          )}
+          {page.data.previews.length > 0 && (
+            <>
+              <div className="sect">Previews</div>
+              {page.data.previews.map((p) => (
+                // Opens on its own host; the first visit hands the login over from here.
+                <a key={p.name} className="small preview-link" href={p.url} target="_blank" rel="noreferrer">
+                  {p.name} ↗
+                </a>
+              ))}
             </>
           )}
           <div className="sect">Meters</div>

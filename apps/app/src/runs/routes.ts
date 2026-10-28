@@ -8,6 +8,7 @@ import { effectiveLimit } from "@one-loop/domain";
 import { describeProposal } from "./approvals.js";
 import { costLimit, runningTimeLimitMs } from "./stop-rules.js";
 import { readFullPayload } from "./live.js";
+import { previewUrl } from "./ports.js";
 import { RaiseError, raiseRun } from "./raise.js";
 import { SteeringError } from "./steering.js";
 
@@ -97,6 +98,10 @@ export async function runRoutes(app: FastifyInstance, deps: AppDeps): Promise<vo
       run: { ...runSummary(row.run, row.loopName, row.workspaceName, row.ownerName), outputs: row.run.outputs, inputs: row.run.inputs, errorMessage: row.run.errorMessage, isOwner, runningMs: row.run.runningMs, runningSince: row.run.runningSince },
       // The open Inbox item is the Owner's alone to see and answer.
       meters,
+      previews:
+        row.run.state === "running"
+          ? (await db.select().from(schema.portLeases).where(and(eq(schema.portLeases.ownerKind, "run"), eq(schema.portLeases.ownerId, row.run.id)))).map((l) => ({ name: l.name, url: previewUrl(deps, row.run.shortId, l.name) }))
+          : [],
       notes: isOwner ? (await deps.steering.list(row.run.id)).map((n) => ({ id: n.id, text: n.text, interrupt: n.interrupt, sentAt: n.sentAt, deliveredAt: n.deliveredAt })) : [],
       openItem: isOwner && open ? { id: open.id, kind: open.kind, payload: open.payload, expiresAt: open.expiresAt } : null,
       brief: { requestText: row.brief.requestText, decisions: row.brief.decisions, inputs: row.brief.inputs },

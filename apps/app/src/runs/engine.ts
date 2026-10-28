@@ -12,6 +12,7 @@ import { workdirFor } from "../workspaces/builder.js";
 import { secretEnv } from "../workspaces/scripts.js";
 import { checkoutRunBranch, runNames, runOwner, runRepos, runStartSteps, ServicesUnhealthyError, startRunContainer, type StartedContainer } from "./container.js";
 import { appendRunEvent, type Tx } from "./events.js";
+import { releasePorts } from "./ports.js";
 import { buildPrompt } from "./prompt.js";
 import { feedbackFrom, runDeterministicProofs, type ProofOutcome } from "./proofs.js";
 
@@ -417,6 +418,8 @@ export class RunEngine {
       if (removed.oomKilled) await this.log(runId, "oom_killed", { role: c.role });
     }
     await this.deps.db.update(schema.runs).set({ containerId: null }).where(eq(schema.runs.id, runId));
+    // Ports and their Preview URLs go with the container, and are leased again on resume.
+    await releasePorts(this.deps, runOwner(runId));
     await this.deps.launcher.removeNetwork(runNames(runId).network).catch(() => undefined);
   }
 

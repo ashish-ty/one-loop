@@ -192,3 +192,13 @@ export const steeringNotes = pgTable(
   },
   (t) => [index("steering_notes_run").on(t.runId)],
 );
+
+/** A host port from the configured pool, held by a Run's (or Environment's) named port while its container runs. */
+export const portLeases = pgTable("port_leases", {
+  port: integer("port").primaryKey(),
+  ownerKind: text("owner_kind").notNull(),
+  ownerId: text("owner_id").notNull(),
+  name: text("name").notNull(),
+  containerPort: integer("container_port").notNull(),
+  leasedAt: timestamp("leased_at", { withTimezone: true }).notNull().defaultNow(),
+});

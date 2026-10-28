@@ -34,3 +34,14 @@ describe("cipher", () => {
     expect(() => parseMasterKey(Buffer.from("short"))).toThrow(/32 bytes/);
   });
 });
+
+describe("signing", () => {
+  it("signs per purpose and verifies in constant time", () => {
+    const c = createCipher(Buffer.alloc(32, 4));
+    const sig = c.sign("preview", "data");
+    expect(c.verify("preview", "data", sig)).toBe(true);
+    expect(c.verify("preview", "other", sig)).toBe(false);
+    expect(c.verify("gateway", "data", sig)).toBe(false);
+    expect(c.verify("preview", "data", "short")).toBe(false);
+  });
+});

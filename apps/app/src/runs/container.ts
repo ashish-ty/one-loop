@@ -6,6 +6,7 @@ import { getSettings } from "../instance/settings.js";
 import { workdirFor } from "../workspaces/builder.js";
 import { secretEnv, stepsScript } from "../workspaces/scripts.js";
 import { splitLimits, startServices } from "../workspaces/services.js";
+import { leasePorts } from "./ports.js";
 
 type RunRow = typeof schema.runs.$inferSelect;
 
@@ -69,9 +70,12 @@ export async function startRunContainer(deps: AppDeps, run: RunRow, snapshotTag:
   // Services first, on the Run's own network, so the Run reaches them by name from its first command.
   const services = await startServices(deps, ws, owner, names.network, `ol-run-${run.id}`);
   if (!services.healthy) throw new ServicesUnhealthyError(services.logs);
+  // Named ports get host ports from the pool, bound to loopback, while the container runs.
+  const ports = await leasePorts(deps, owner, ws.ports);
   const { id } = await deps.launcher.start({
     owner,
     role: "run",
+    ports: ports.map((p) => ({ container: p.containerPort, host: p.hostPort })),
     image: snapshotTag,
     entrypoint: ["/opt/one-loop/runner-entry.sh"],
     env: {

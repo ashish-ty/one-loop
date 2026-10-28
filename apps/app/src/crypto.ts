@@ -1,9 +1,12 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 export interface Cipher {
   encrypt(plain: string): string;
   decrypt(sealed: string): string;
+  /** HMAC-SHA256 under a key derived from the master key, for signed tokens. */
+  sign(purpose: string, data: string): string;
+  verify(purpose: string, data: string, signature: string): boolean;
 }
 
 const VERSION = "v1";
@@ -11,7 +14,15 @@ const VERSION = "v1";
 /** AES-256-GCM under the master key. Output: `v1:<iv>:<tag>:<ciphertext>`, base64url parts. */
 export function createCipher(masterKey: Buffer): Cipher {
   if (masterKey.length !== 32) throw new Error("the master key must be exactly 32 bytes");
+  const keyFor = (purpose: string) => createHash("sha256").update(`one-loop:${purpose}:`).update(masterKey).digest();
+  const sign = (purpose: string, data: string) => createHmac("sha256", keyFor(purpose)).update(data).digest("base64url");
   return {
+    sign,
+    verify(purpose, data, signature) {
+      const want = Buffer.from(sign(purpose, data));
+      const got = Buffer.from(signature);
+      return want.length === got.length && timingSafeEqual(want, got);
+    },
     encrypt(plain) {
       const iv = randomBytes(12);
       const c = createCipheriv("aes-256-gcm", masterKey, iv);

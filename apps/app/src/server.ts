@@ -10,6 +10,7 @@ import { repositoryRoutes, subscribeRepositoryEvents } from "./repositories/rout
 import { capacityRoutes } from "./instance/capacity-routes.js";
 import { inboxRoutes } from "./inbox/routes.js";
 import { loopRoutes } from "./loops/routes.js";
+import { previewHandoffRoutes, previewProxy } from "./runs/preview.js";
 import { runRoutes, runStreamRoutes } from "./runs/routes.js";
 import { proxyRoutes } from "./proxy/proxy.js";
 import { workspaceRoutes } from "./workspaces/routes.js";
@@ -34,8 +35,10 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     await app.register(authPlugin, deps.api);
     const api = deps.api;
     subscribeRepositoryEvents(api);
+    // Preview hosts are answered before routing: a different parent domain, proxied to the Run.
+    previewProxy(app, api);
     await app.register(async (scope) => proxyRoutes(scope, api));
-    for (const routes of [authRoutes, memberRoutes, harnessRoutes, repositoryRoutes, workspaceRoutes, loopRoutes, capacityRoutes, runRoutes, runStreamRoutes, inboxRoutes]) {
+    for (const routes of [authRoutes, memberRoutes, harnessRoutes, repositoryRoutes, workspaceRoutes, loopRoutes, capacityRoutes, runRoutes, runStreamRoutes, inboxRoutes, previewHandoffRoutes]) {
       await app.register(async (scope) => routes(scope, api));
     }
   }

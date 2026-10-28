@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "../../api.js";
 import type { ConversationView } from "../conversations/types.js";
 import { BriefCardView } from "./BriefCardView.js";
+import { NewLoopStage } from "./NewLoopStage.js";
 import { LET_GRILLING_CHOOSE, PickStage } from "./PickStage.js";
 import { QuestionsStage } from "./QuestionsStage.js";
 import { missingForRaise, type BriefCard } from "./types.js";
@@ -13,7 +14,7 @@ type WizardView = Omit<ConversationView, "briefs" | "conversation"> & {
   conversation: ConversationView["conversation"] & { stage: string; pinnedLoopId: string | null };
 };
 
-const STAGES = ["Pick a Loop", "Questions", "Review"] as const;
+const STAGES = ["Pick a Loop", "Questions", "New Loop", "Review"] as const;
 
 function Steps({ at }: { at: number }) {
   return (
@@ -89,8 +90,10 @@ export function RaiseWizard({ id }: { id: string }) {
   return (
     <div className="screen wizard">
       <h1>Raise</h1>
-      <Steps at={atReview ? 2 : 1} />
-      {atReview ? (
+      <Steps at={atReview ? 3 : c.stage === "new_loop" ? 2 : 1} />
+      {c.stage === "new_loop" ? (
+        <NewLoopStage id={id} status={c.status} messages={messages} onChange={refresh} />
+      ) : atReview ? (
         <ReviewStage id={id} briefs={briefs.filter((b) => b.state !== "discarded")} pinned={Boolean(c.pinnedLoopId)} onChange={refresh} />
       ) : (
         <QuestionsStage id={id} status={c.status} cap={c.cap} pinned={Boolean(c.pinnedLoopId)} messages={messages} briefs={briefs} loopGrilling={loopGrilling} onChange={refresh} />

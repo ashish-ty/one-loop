@@ -4,6 +4,7 @@ import { member } from "../auth/plugin.js";
 import type { AppDeps } from "../context.js";
 import { fail, typed } from "../http.js";
 import { changeBriefLoop, discardBrief, raiseAllPending, raiseBrief, updateBrief } from "./briefs.js";
+import { saveDraftedLoop } from "./loop-drafts.js";
 import { CONVERSATION_KINDS, GrillingError } from "./service.js";
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -30,9 +31,10 @@ export async function conversationRoutes(app: FastifyInstance, deps: AppDeps): P
 
   r.get("/api/conversations/:id", { config: { access: "grilling.use" }, schema: { params: idParams } }, (req, reply) => handle(reply, () => g.get(req.params.id, member(req))));
 
-  r.post("/api/conversations/:id/messages", { config: { access: "grilling.use" }, schema: { params: idParams, body: z.object({ text: z.string().trim().min(1).max(20_000) }) } }, (req, reply) =>
+  r.post("/api/conversations/:id/messages", { config: { access: "grilling.use" }, schema: { params: idParams, body: z.object({ text: z.string().trim().min(1).max(20_000), draft: z.unknown().optional() }) } }, (req, reply) =>
     handle(reply, async () => {
-      await g.send(req.params.id, member(req), req.body.text);
+      // From the builder, the current draft goes with the Member's words.
+      await g.send(req.params.id, member(req), req.body.text, { draft: req.body.draft });
       return reply.code(202).send({ ok: true });
     }),
   );
@@ -49,6 +51,17 @@ export async function conversationRoutes(app: FastifyInstance, deps: AppDeps): P
       await g.toReview(req.params.id, member(req));
       return reply.code(204).send();
     }),
+  );
+
+  r.post("/api/conversations/:id/draft-loop", { config: { access: "grilling.use" }, schema: { params: idParams, body: z.object({ text: z.string().max(20_000).optional() }).default({}) } }, (req, reply) =>
+    handle(reply, async () => {
+      await g.draftLoop(req.params.id, member(req), req.body.text);
+      return reply.code(202).send({ ok: true });
+    }),
+  );
+
+  r.post("/api/conversations/:id/save-loop", { config: { access: "loop.savePersonal" }, schema: { params: idParams, body: z.object({ home: z.enum(["personal", "catalog"]), definition: z.unknown().optional() }) } }, (req, reply) =>
+    handle(reply, async () => reply.code(201).send(await saveDraftedLoop(deps, req.params.id, member(req), req.body.home, req.body.definition))),
   );
 
   r.post("/api/conversations/:id/use-do-a-task", { config: { access: "grilling.use" }, schema: { params: idParams } }, (req, reply) =>

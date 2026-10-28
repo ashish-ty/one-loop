@@ -49,3 +49,12 @@ describe("Loop drafts", () => {
     expect(formatFields({ a: "enum:x|y" })).toBe("a: enum:x|y");
   });
 });
+
+describe("changedStations", () => {
+  it("names steps Grilling added or changed", async () => {
+    const { changedStations } = await import("./draft.js");
+    const before: LoopDraft = { name: "L", steps: [{ id: "a", prompt: "x" }, { id: "b", prompt: "y" }] };
+    const after: LoopDraft = { name: "L", steps: [{ id: "a", prompt: "x" }, { id: "b", prompt: "changed" }, { id: "c", prompt: "new" }] };
+    expect([...changedStations(before, after)].sort()).toEqual(["b", "c"]);
+  });
+});

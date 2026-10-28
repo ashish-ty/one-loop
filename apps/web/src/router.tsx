@@ -67,6 +67,12 @@ function LoopRoute() {
   return <LoopPage key={id} id={id} />;
 }
 
+/** From the wizard's Edit in builder, the builder works on that Conversation's draft. */
+function NewLoopRoute() {
+  const search = useSearch({ strict: false }) as { conversation?: string };
+  return <LoopBuilder key={search.conversation ?? "new"} id={null} conversationId={search.conversation ?? null} />;
+}
+
 function LoopBuilderRoute() {
   const { id } = useParams({ strict: false }) as { id: string };
   return <LoopBuilder key={id} id={id} />;
@@ -105,7 +111,7 @@ const routeTree = rootRoute.addChildren([
     createRoute({ getParentRoute: () => appRoute, path: "/conversations/$id", component: ConversationRoute }),
     page("/maps", "Maps"),
     createRoute({ getParentRoute: () => appRoute, path: "/loops", component: LoopsList }),
-    createRoute({ getParentRoute: () => appRoute, path: "/loops/new", component: () => <LoopBuilder id={null} /> }),
+    createRoute({ getParentRoute: () => appRoute, path: "/loops/new", component: NewLoopRoute }),
     createRoute({ getParentRoute: () => appRoute, path: "/loops/$id", component: LoopRoute }),
     createRoute({ getParentRoute: () => appRoute, path: "/loops/$id/edit", component: LoopBuilderRoute }),
     page("/environments", "Environments"),

@@ -116,3 +116,9 @@ export const formatFields = (o: Record<string, string> | undefined) => Object.en
 
 /** One line per glob, for a tools rule. */
 export const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean);
+
+/** Steps a new draft adds or changes, by id: what Grilling's answer wrote, for highlighting. */
+export function changedStations(before: LoopDraft | null, after: LoopDraft): Set<string> {
+  const old = new Map((before ? stations(before) : []).map((s) => [s.step.id, JSON.stringify(s.step)]));
+  return new Set(stations(after).filter((s) => old.get(s.step.id) !== JSON.stringify(s.step)).map((s) => s.step.id));
+}

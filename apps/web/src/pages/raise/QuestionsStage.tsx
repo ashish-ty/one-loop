@@ -23,10 +23,11 @@ export function QuestionsStage({ id, status, cap, pinned, messages, briefs, loop
   const review = useMutation({ mutationFn: () => api(`/api/conversations/${id}/review`, { method: "POST" }), onSuccess: onChange });
   const keepGoing = useMutation({ mutationFn: () => api(`/api/conversations/${id}/keep-going`, { method: "POST" }), onSuccess: onChange });
   const doATask = useMutation({ mutationFn: () => api(`/api/conversations/${id}/use-do-a-task`, { method: "POST" }), onSuccess: onChange });
+  const draftLoop = useMutation({ mutationFn: () => api(`/api/conversations/${id}/draft-loop`, { method: "POST", body: { text } }), onSuccess: () => { setText(""); onChange(); } });
   const last = messages.filter((m) => m.role === "grilling").at(-1);
   const noFit = !pinned && last?.kind === "question" && last.data?.noFit === true;
   const idle = status === "idle";
-  const error = [send, review, keepGoing, doATask].map((m) => m.error).find(Boolean);
+  const error = [send, review, keepGoing, doATask, draftLoop].map((m) => m.error).find(Boolean);
   return (
     <section>
       <h2>Questions</h2>
@@ -40,9 +41,7 @@ export function QuestionsStage({ id, status, cap, pinned, messages, briefs, loop
       {noFit && (
         <div className="row small">
           No Loop fits.
-          <button disabled title="Drafting a Loop comes with the Loop builder">
-            Draft a Loop for this
-          </button>
+          <button onClick={() => draftLoop.mutate()}>Draft a Loop for this</button>
           <button onClick={() => doATask.mutate()}>Use Do a task</button>
         </div>
       )}

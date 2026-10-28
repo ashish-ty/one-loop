@@ -1,6 +1,8 @@
 import { and, asc, desc, eq, inArray, isNotNull, lt, schema, sql } from "@one-loop/db";
 import type { RunnerEvent, TurnEnded, TurnSpec } from "@one-loop/protocol";
+import { exportLoopYaml, loopDefinitionSchema, readLoopYaml, validateLoop, type LoopDefinition } from "@one-loop/domain";
 import type { AppDeps } from "../context.js";
+import { loopResolver } from "../loops/service.js";
 import { getSettings } from "../instance/settings.js";
 import { QUEUES } from "../jobs.js";
 import { redact } from "../redact.js";
@@ -142,6 +144,23 @@ export class GrillingService {
     await this.setStage(id, "review");
   }
 
+  /** No Loop fits and the Member chose Draft a Loop for this: Grilling drafts one in the New Loop stage. */
+  async draftLoop(id: string, member: Member, guidance?: string): Promise<void> {
+    const c = await this.mine(id, member);
+    if (c.pinnedLoopId) throw new GrillingError(409, "pinned", "This Conversation's Loop is pinned; Grilling never drafts another.");
+    await this.setStage(id, "new_loop");
+    await this.send(id, member, guidance?.trim() ? `Draft a Loop for this request. ${guidance.trim()}` : "Draft a Loop for this request.");
+  }
+
+  /** A Loop saved from this Conversation becomes its Loop: the Brief moves to the saved version. */
+  async pinLoop(id: string, member: Member, loopId: string): Promise<void> {
+    const c = await this.mine(id, member);
+    await this.deps.db.update(schema.conversations).set({ pinnedLoopId: loopId }).where(eq(schema.conversations.id, id));
+    await this.ensureBrief({ ...c, pinnedLoopId: loopId }, loopId);
+    // Grilling then fills the Loop's inputs, unless the Loop turns Grilling off.
+    await this.setStage(id, (await this.loopOf(loopId))?.def.grilling === "off" ? "review" : "questions");
+  }
+
   /** No Loop fits, and the Member chose the Do a task Starter Loop. A pinned Loop is never swapped. */
   async useDoATask(id: string, member: Member): Promise<void> {
     const c = await this.mine(id, member);
@@ -174,8 +193,11 @@ export class GrillingService {
   }
 
   /** The Member writes; that, and only that, gives Grilling a turn. */
-  async send(id: string, member: Member, text: string): Promise<void> {
+  async send(id: string, member: Member, text: string, opts: { draft?: unknown } = {}): Promise<void> {
     const c = await this.mine(id, member);
+    if (c.kind === "loop_builder" && c.pinnedLoopId && (await this.loopOf(c.pinnedLoopId))?.loop.home === "starter") {
+      throw new GrillingError(409, "starter", "Starter Loops are read-only. Copy it to edit, and Grilling can change your copy.");
+    }
     if (c.cap === "capped") throw new GrillingError(409, "capped", "Grilling reached its cap. Keep going once, or carry on with the draft.");
     if (c.cap === "ended") throw new GrillingError(409, "ended", "Grilling has ended for this Conversation; its draft is kept.");
     const claimed = await this.deps.db
@@ -186,16 +208,36 @@ export class GrillingService {
     if (!claimed.length) throw new GrillingError(409, "busy", "Grilling is still answering.");
     await this.note(id, "member", "text", text);
     const conv = claimed[0]!;
-    void this.serial(id, () => this.turn(conv, text));
+    void this.serial(id, () => this.turn(conv, text, opts.draft));
   }
 
-  private async turn(conv: ConversationRow, text: string): Promise<void> {
+  /** The builder's draft as Grilling should see it: YAML when it parses, JSON otherwise. */
+  private draftText(draft: unknown): string {
+    const parsed = loopDefinitionSchema.safeParse(draft);
+    return parsed.success ? exportLoopYaml(parsed.data) : JSON.stringify(draft, null, 2);
+  }
+
+  /** A Loop draft from Grilling, checked with the same validation as saving. */
+  private async checkDraft(data: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const yaml = String(data.yaml ?? "");
+    let definition: LoopDefinition | null = null;
+    try {
+      definition = readLoopYaml(yaml);
+    } catch (error) {
+      return { yaml, definition: null, errors: [`The draft isn't a valid Loop: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`] };
+    }
+    const { errors, warnings } = validateLoop(definition, await loopResolver(this.deps.db));
+    return { yaml, definition, errors, warnings };
+  }
+
+  private async turn(conv: ConversationRow, text: string, draft?: unknown): Promise<void> {
     try {
       const fresh = !conv.containerId;
       if (fresh) await startGrillingContainer(this.deps, conv, { fresh: !conv.sessionId });
       const s = await getSettings(this.deps.db);
       // A new session gets its bearings after the Member's words: where it is, the catalog, the chat so far.
-      const prompt = conv.sessionId ? text : `# The Member\n${text}\n\n${await this.context(conv)}`;
+      const said = draft === undefined ? text : `${text}\n\n# The Loop draft now\n\`\`\`yaml\n${this.draftText(draft)}\`\`\``;
+      const prompt = conv.sessionId ? said : `# The Member\n${said}\n\n${await this.context(conv)}`;
       const turn: TurnSpec = {
         turnId: `${conv.id}.${conv.turnSeq}`,
         sessionKey: "grilling",
@@ -281,7 +323,8 @@ export class GrillingService {
     this.chunks.delete(id);
     if (t.stopReason !== "cancelled" && !t.error) {
       const reply = parseReply(t.output, fallback);
-      await this.note(id, "grilling", reply.kind, redact(reply.text, secrets), reply.data ? (JSON.parse(redact(JSON.stringify(reply.data), secrets)) as Record<string, unknown>) : null);
+      const data = reply.kind === "loop_draft" && reply.data ? await this.checkDraft(reply.data) : reply.data;
+      await this.note(id, "grilling", reply.kind, redact(reply.text, secrets), data ? (JSON.parse(redact(JSON.stringify(data), secrets)) as Record<string, unknown>) : null);
       if (reply.problem) await this.note(id, "system", "error", `Grilling's reply was malformed (${reply.problem}); showing its text.`);
       if (reply.kind === "brief_update" && reply.data) await this.upsertBrief(c, reply.data);
     } else if (t.error) {

@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { can } from "@one-loop/domain";
 import { api } from "../../../api.js";
 import { useMe } from "../../../router.js";
-import { blankLoop, getStep, insertStep, isRepeat, removeStep, updateRepeat, updateStep, type LoopDraft, type StepPath } from "./draft.js";
+import { blankLoop, changedStations, getStep, insertStep, isRepeat, removeStep, updateRepeat, updateStep, type LoopDraft, type StepPath } from "./draft.js";
+import { GrillingPanel } from "./GrillingPanel.js";
 import { LoopForm } from "./LoopForm.js";
 import { Modal } from "./Modal.js";
 import { StepForm } from "./StepForm.js";
@@ -19,7 +20,7 @@ interface LoopPageData {
 type Open = { kind: "step"; path: StepPath } | { kind: "loop" } | { kind: "repeat"; at: number } | { kind: "issues" } | null;
 
 /** The full-page Loop builder (without Grilling yet): the track, hand edits in modals, and saving by Role. */
-export function LoopBuilder({ id }: { id: string | null }) {
+export function LoopBuilder({ id, conversationId: fromWizard = null }: { id: string | null; conversationId?: string | null }) {
   const me = useMe();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -27,13 +28,39 @@ export function LoopBuilder({ id }: { id: string | null }) {
   const [draft, setDraft] = useState<LoopDraft | null>(id ? null : blankLoop());
   const [dirty, setDirty] = useState(false);
   const [open, setOpen] = useState<Open>(null);
+  const [conversationId, setConversationId] = useState<string | null>(fromWizard);
+  const [changed, setChanged] = useState<Set<string>>(new Set());
+  // From the wizard, the draft starts as Grilling's latest one in that Conversation.
+  const wizardDraft = useQuery({
+    queryKey: ["conversations", fromWizard, "draft"],
+    queryFn: async () => {
+      const v = await api<{ messages: Array<{ kind: string; data: { definition?: LoopDraft } | null }> }>(`/api/conversations/${fromWizard}`);
+      return v.messages.filter((m) => m.kind === "loop_draft" && m.data?.definition).at(-1)?.data?.definition ?? blankLoop();
+    },
+    enabled: Boolean(fromWizard) && !id,
+  });
   useEffect(() => {
     if (page.data && !draft) setDraft(page.data.definition);
   }, [page.data, draft]);
+  useEffect(() => {
+    if (wizardDraft.data && fromWizard) setDraft(wizardDraft.data);
+  }, [wizardDraft.data, fromWizard]);
+  const current = useRef<LoopDraft | null>(draft);
+  current.current = draft;
+  const fromGrilling = useCallback((next: LoopDraft) => {
+    setChanged(changedStations(current.current, next));
+    setDraft(next);
+    setDirty(true);
+  }, []);
   const json = JSON.stringify(draft);
   const check = useQuery({ queryKey: ["validate", json], queryFn: () => api<{ errors: string[]; warnings: string[] }>("/api/loops/validate", { method: "POST", body: { definition: draft } }), enabled: Boolean(draft) });
   const save = useMutation({
     mutationFn: async (home: "personal" | "catalog") => {
+      // Opened from the wizard: save through the Conversation, which pins the Brief to the saved version.
+      if (fromWizard) {
+        await api(`/api/conversations/${fromWizard}/save-loop`, { method: "POST", body: { home, definition: draft } });
+        return `wizard:${fromWizard}`;
+      }
       const loop = page.data?.loop;
       const ownsPersonal = loop?.home === "personal" && loop.ownerId === me.data?.member.id;
       if (loop && ((home === "personal" && ownsPersonal) || (home === "catalog" && loop.home === "catalog"))) {
@@ -45,6 +72,7 @@ export function LoopBuilder({ id }: { id: string | null }) {
     onSuccess: async (newId) => {
       setDirty(false);
       await qc.invalidateQueries({ queryKey: ["loops"] });
+      if (newId.startsWith("wizard:")) return void navigate({ to: "/raise/$id", params: { id: newId.slice(7) } });
       if (newId !== id) await navigate({ to: "/loops/$id/edit", params: { id: newId } });
     },
   });
@@ -61,6 +89,7 @@ export function LoopBuilder({ id }: { id: string | null }) {
   const errors = check.data?.errors ?? [];
   const warnings = check.data?.warnings ?? [];
   const change = (d: LoopDraft) => {
+    setChanged(new Set());
     setDraft(d);
     setDirty(true);
     setOpen(null);
@@ -119,8 +148,9 @@ export function LoopBuilder({ id }: { id: string | null }) {
           {(save.error ?? copy.error)!.message}
         </p>
       )}
-      <Track draft={draft} errors={errors} readOnly={starter} onStep={(path) => setOpen({ kind: "step", path })} onLoop={() => setOpen({ kind: "loop" })} onRepeat={(at) => setOpen({ kind: "repeat", at })} onInsert={(at) => change(insertStep(draft, at))} />
-      <p className="small muted">Grilling builds Loops with you here soon; for now, click a station or terminal to edit it by hand.</p>
+      {fromWizard && <p className="small muted">Editing Grilling's draft from your Raise. Saving returns you there, with the Brief on the saved version.</p>}
+      <Track draft={draft} errors={errors} changed={changed} readOnly={starter} onStep={(path) => setOpen({ kind: "step", path })} onLoop={() => setOpen({ kind: "loop" })} onRepeat={(at) => setOpen({ kind: "repeat", at })} onInsert={(at) => change(insertStep(draft, at))} />
+      <GrillingPanel conversationId={conversationId} loopId={loop?.id ?? null} loopName={draft.name} readOnly={starter} draft={draft} onConversation={setConversationId} onDraft={fromGrilling} />
 
       {open?.kind === "step" && (
         <StepForm

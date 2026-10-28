@@ -4,6 +4,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
+    // The conformance suite runs real Harnesses; it has its own CI job (pnpm test:conformance).
+    exclude: process.argv.some((a) => a.includes("conformance")) ? [] : ["test/conformance.int.test.ts"],
     testTimeout: 60_000,
     hookTimeout: 180_000,
     fileParallelism: false,

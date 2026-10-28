@@ -9,6 +9,8 @@ export interface Reply {
   chunkDelayMs?: number;
   inputTokens?: number;
   outputTokens?: number;
+  /** Only answer requests that offer tools (skips a Harness's side calls, such as titles). */
+  withTools?: boolean;
   /** Fail with this HTTP status instead of answering. */
   status?: number;
 }
@@ -48,9 +50,11 @@ export async function startFakeModel(opts: { port?: number; host?: string; publi
 
   function pick(body: Record<string, unknown>): Reply {
     const text = lastUserText(body);
+    const hasTools = Array.isArray(body.tools) && body.tools.length > 0;
     for (let i = 0; i < replies.length; i++) {
       if (used.has(i)) continue;
       const r = replies[i]!;
+      if (r.withTools && !hasTools) continue;
       if (!r.match || new RegExp(r.match).test(text)) {
         used.add(i);
         return r;

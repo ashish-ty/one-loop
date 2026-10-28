@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.7
 # TEST-ONLY: run-base plus the scripted fake agent. Production images never contain it,
 # so the fake Harness can't be selected there. Build from the repository root.
 ARG RUN_BASE=one-loop/run-base:test-base

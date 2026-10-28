@@ -19,6 +19,7 @@ describe("tools rule", () => {
     expect(decide(any, { title: "WebFetch", kind: "fetch" }, { webAccess: false })).toMatchObject({ allow: false, reason: /web access/ });
     expect(decide(any, { title: "Web Search" }, { webAccess: false }).allow).toBe(false);
     expect(decide(any, { title: "WebFetch", kind: "fetch" }, { webAccess: true }).allow).toBe(true);
+    expect(decide(any, { title: "Fetch https://example.com", name: "WebFetch" }, { webAccess: false }).allow).toBe(false);
   });
 
   it("lets deny globs win and an allow list restrict", () => {

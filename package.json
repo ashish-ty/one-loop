@@ -11,7 +11,8 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:integration": "turbo run test:integration --concurrency=1",
-    "test:e2e": "pnpm --filter @one-loop/e2e test"
+    "test:e2e": "pnpm --filter @one-loop/e2e test",
+    "test:conformance": "pnpm --filter @one-loop/app test:conformance"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

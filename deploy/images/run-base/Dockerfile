@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.7
 # run-base: what every Snapshot builds on, the git helper's image, and home of the runner.
 # Build from the repository root: docker build -f deploy/images/run-base/Dockerfile .
 FROM node:22-bookworm-slim AS build
@@ -18,6 +17,14 @@ RUN apt-get update \
  && mkdir -p /workspace /home/agent /opt/one-loop/runner-home /run/one-loop \
  && chown node:node /workspace /home/agent \
  && chown runner:runner /opt/one-loop/runner-home
+# Pinned Harnesses, reached only through the generic ACP Adapter. A bump is its own PR (spec: Testing).
+ARG CLAUDE_AGENT_ACP_VERSION=0.90.0
+ARG OPENCODE_VERSION=1.19.0
+RUN npm install -g --no-fund --no-audit @agentclientprotocol/claude-agent-acp@${CLAUDE_AGENT_ACP_VERSION} opencode-ai@${OPENCODE_VERSION} \
+ && npm cache clean --force
+# Claude Code runs under managed settings: repo hooks, permission rules and plugins can't load, and the
+# only MCP server allowed is one-loop's own (ADR 0021).
+COPY deploy/images/run-base/claude-code/managed-settings.json /etc/claude-code/
 COPY --from=build /out /opt/one-loop/runner
 COPY deploy/images/run-base/git-helper.sh deploy/images/run-base/runner-entry.sh /opt/one-loop/
 # uid 1000 (node) is the agent and owns /workspace; uid 1001 (runner) holds the gateway token.

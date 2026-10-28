@@ -13,6 +13,8 @@ const WEB_TOOL = /^(web_?fetch|web_?search|fetch|webfetch|websearch)$/i;
 
 export interface ToolCallInfo {
   title: string;
+  /** The Harness's own tool name when it reports one (Claude Code: _meta.claudeCode.toolName). */
+  name?: string | null;
   kind?: string | null;
   rawInput?: unknown;
 }
@@ -45,7 +47,7 @@ export function decide(rule: ToolsRule, call: ToolCallInfo, opts: { webAccess: b
   const described = describeToolCall(call);
   const command = described.startsWith("Bash(") ? described.slice(5, -1) : null;
   if (command) for (const [re, label] of GATED_COMMANDS) if (re.test(command)) return { allow: false, reason: `${label} is a Gated action: propose it instead, and one-loop will perform it` };
-  const isWeb = call.kind === "fetch" || WEB_TOOL.test(call.title.replace(/\s+/g, "_")) || WEB_TOOL.test(call.title.replace(/\s+/g, ""));
+  const isWeb = call.kind === "fetch" || WEB_TOOL.test(call.name ?? "") || WEB_TOOL.test(call.title.replace(/\s+/g, "_")) || WEB_TOOL.test(call.title.replace(/\s+/g, ""));
   if (isWeb && !opts.webAccess) return { allow: false, reason: "web access is off for this step" };
   if (matches(rule.deny, described)) return { allow: false, reason: "denied by the step's tools rule" };
   if (rule.allow.length && !matches(rule.allow, described)) return { allow: false, reason: "not in the step's tools rule" };

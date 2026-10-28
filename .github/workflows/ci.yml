@@ -36,6 +36,19 @@ jobs:
       - run: pnpm build
       - run: pnpm test:integration
 
+  conformance:
+    name: Adapter conformance (real Harnesses, fake model)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test:conformance
+        env: { CONFORMANCE_HARNESSES: "claude-code,opencode" }
+
   e2e:
     name: E2E (Playwright, fake agent and git host)
     runs-on: ubuntu-latest

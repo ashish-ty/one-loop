@@ -74,7 +74,8 @@ export class AcpAdapter implements Adapter {
       },
       requestPermission: async (req) => {
         const s = this.sessions.get(req.sessionId);
-        const call = { title: req.toolCall.title ?? "tool", kind: req.toolCall.kind, rawInput: req.toolCall.rawInput };
+        const meta = (req.toolCall._meta ?? {}) as { claudeCode?: { toolName?: string } };
+        const call = { title: req.toolCall.title ?? "tool", kind: req.toolCall.kind, rawInput: req.toolCall.rawInput, name: meta.claudeCode?.toolName ?? null };
         const d = s ? decide(s.opts.tools, call, { webAccess: s.opts.webAccess }) : { allow: false, reason: "unknown session" };
         if (s) this.push(s, { type: "permission", title: call.title, described: call.title, decision: d.allow ? "allow" : "deny", reason: d.reason });
         const option = req.options.find((o) => (d.allow ? o.kind === "allow_once" || o.kind === "allow_always" : o.kind === "reject_once" || o.kind === "reject_always"));
@@ -88,9 +89,20 @@ export class AcpAdapter implements Adapter {
     return opts.mcpServers.map((m) => ({ type: "http" as const, name: m.name, url: m.url, headers: Object.entries(m.headers).map(([name, value]) => ({ name, value })) }));
   }
 
+  /** Adds the Harness's own stderr to an error, which is usually where the reason is. */
+  private explain(e: unknown): Error {
+    const detail = (e as { data?: unknown }).data;
+    const tail = this.stderr.trim().split("\n").slice(-5).join(" | ");
+    return new Error([(e as Error).message, detail ? JSON.stringify(detail) : "", tail ? `stderr: ${tail}` : ""].filter(Boolean).join(" — "));
+  }
+
   async startSession(opts: SessionOpts): Promise<string> {
-    const conn = await this.connection();
-    const res = await conn.newSession({ cwd: opts.cwd, mcpServers: this.mcp(opts), _meta: this.profile.sessionMeta(opts) });
+    const conn = await this.connection().catch((e: unknown) => {
+      throw this.explain(e);
+    });
+    const res = await conn.newSession({ cwd: opts.cwd, mcpServers: this.mcp(opts), _meta: this.profile.sessionMeta(opts) }).catch((e: unknown) => {
+      throw this.explain(e);
+    });
     this.sessions.set(res.sessionId, { opts, queue: [], wake: null, inTurn: false });
     return res.sessionId;
   }
@@ -100,7 +112,9 @@ export class AcpAdapter implements Adapter {
     if (!this.init?.agentCapabilities?.loadSession) throw new Error(`${this.profile.name} can't resume sessions`);
     const ctx: SessionCtx = { opts, queue: [], wake: null, inTurn: false };
     this.sessions.set(id, ctx);
-    await conn.loadSession({ sessionId: id, cwd: opts.cwd, mcpServers: this.mcp(opts), _meta: this.profile.sessionMeta(opts) });
+    await conn.loadSession({ sessionId: id, cwd: opts.cwd, mcpServers: this.mcp(opts), _meta: this.profile.sessionMeta(opts) }).catch((e: unknown) => {
+      throw this.explain(e);
+    });
     ctx.queue.length = 0; // history replayed on load isn't new activity
   }
 

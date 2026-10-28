@@ -11,3 +11,9 @@ From a checkout, one-loop loads only instruction files (CLAUDE.md, AGENTS.md) an
 
 - Repos that rely on their own MCP servers lose them in v1.
 - The conformance suite must check, against each pinned Harness version, that a planted hook, permission rule, MCP server or plugin in the checkout has no effect.
+
+## Implementation note (build)
+
+An empty `managed-mcp.json` makes Claude Code refuse every dynamically configured MCP server, one-loop's own tools included ("You cannot dynamically configure MCP servers when an enterprise MCP config is present"). The same intent is met with managed settings instead: `allowedMcpServers` names only `one-loop`, and `enableAllProjectMcpServers` is false, so a checkout's `.mcp.json` servers never load.
+
+`strictPluginOnlyCustomization` also stops a checkout's skills loading, which this ADR keeps, so it isn't set. Checkout plugins are stopped instead by `strictKnownMarketplaces: []`, so no marketplace a repo names can be added. The conformance suite plants a hook, a permission rule, an MCP server and a plugin, and checks each has no effect.

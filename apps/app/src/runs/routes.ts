@@ -72,8 +72,12 @@ export async function runRoutes(app: FastifyInstance, deps: AppDeps): Promise<vo
     if (!row) return fail(reply, 404, "not_found", "No such Run.");
     const passes = await db.select().from(schema.passes).where(eq(schema.passes.runId, row.run.id)).orderBy(asc(schema.passes.startedAt));
     const proofs = passes.length ? await db.select().from(schema.proofResults).where(inArray(schema.proofResults.passId, passes.map((p) => p.id))).orderBy(asc(schema.proofResults.at)) : [];
+    const isOwner = row.run.ownerId === member(req).id;
+    const open = await deps.inbox.openForRunId(row.run.id);
     return {
-      run: { ...runSummary(row.run, row.loopName, row.workspaceName, row.ownerName), outputs: row.run.outputs, inputs: row.run.inputs, errorMessage: row.run.errorMessage, isOwner: row.run.ownerId === member(req).id },
+      run: { ...runSummary(row.run, row.loopName, row.workspaceName, row.ownerName), outputs: row.run.outputs, inputs: row.run.inputs, errorMessage: row.run.errorMessage, isOwner, runningMs: row.run.runningMs, runningSince: row.run.runningSince },
+      // The open Inbox item is the Owner's alone to see and answer.
+      openItem: isOwner && open ? { id: open.id, kind: open.kind, payload: open.payload, expiresAt: open.expiresAt } : null,
       brief: { requestText: row.brief.requestText, decisions: row.brief.decisions, inputs: row.brief.inputs },
       definition: row.definition,
       passes: passes.map((p) => ({ ...p, proofs: proofs.filter((x) => x.passId === p.id) })),

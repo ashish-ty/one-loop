@@ -10,6 +10,7 @@ import { Repositories } from "./pages/admin/Repositories.js";
 import { Login } from "./pages/Login.js";
 import { Placeholder } from "./pages/Placeholder.js";
 import { Shell } from "./shell/Shell.js";
+import { InboxPage } from "./pages/inbox/InboxPage.js";
 import { LoopPage } from "./pages/loops/LoopPage.js";
 import { RaiseForm } from "./pages/runs/RaiseForm.js";
 import { RunPage } from "./pages/runs/RunPage.js";
@@ -73,7 +74,7 @@ const routeTree = rootRoute.addChildren([
     page("/", "My work"),
     createRoute({ getParentRoute: () => appRoute, path: "/raise", component: RaiseForm }),
     createRoute({ getParentRoute: () => appRoute, path: "/runs/$id", component: RunRoute }),
-    page("/inbox", "Inbox"),
+    createRoute({ getParentRoute: () => appRoute, path: "/inbox", component: InboxPage }),
     createRoute({ getParentRoute: () => appRoute, path: "/runs", component: RunsList }),
     page("/conversations", "Conversations"),
     page("/maps", "Maps"),

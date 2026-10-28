@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { api } from "../../api.js";
 import { ActivityLog } from "./ActivityLog.js";
 import { groupActivity } from "./activity.js";
+import { ItemCard, type InboxItem } from "../inbox/ItemCard.js";
 import { pillClass, stateLabel, type RunSummary } from "./types.js";
 import { useRunEvents } from "./useRunEvents.js";
 
@@ -21,7 +22,8 @@ interface StepDef {
   repeat?: { until: string; maxPasses: number; steps: Array<{ id: string; title?: string; proof?: Array<Record<string, unknown>> }> };
 }
 interface RunPageData {
-  run: RunSummary & { outputs: Record<string, unknown>; errorMessage: string | null; isOwner: boolean };
+  run: RunSummary & { outputs: Record<string, unknown>; errorMessage: string | null; isOwner: boolean; runningMs: number; runningSince: string | null };
+  openItem: { id: string; kind: string; payload: Record<string, unknown>; expiresAt: string | null } | null;
   brief: { requestText: string; decisions: string[]; inputs: Record<string, unknown> };
   definition: { steps: StepDef[]; stopRules?: { maxCostUsd?: number } };
   passes: Pass[];
@@ -86,6 +88,12 @@ export function RunPage({ id }: { id: string }) {
         <StepTree data={page.data} counts={counts} pinned={pinned} onPin={setPinned} />
         <ActivityLog groups={groups} pinned={pinned} runId={id} onFollow={() => setPinned(null)} />
         <aside className="run-rail">
+          {page.data.openItem && (
+            <>
+              <div className="sect">Needs you</div>
+              <ItemCard item={{ ...page.data.openItem, tier: "needs_you", state: "open", runId: run.id, createdAt: "" } as InboxItem} />
+            </>
+          )}
           <div className="sect">Meters</div>
           <div className="meter">
             Cost ${run.costUsd.toFixed(2)}

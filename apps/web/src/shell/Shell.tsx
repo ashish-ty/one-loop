@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Me } from "../api.js";
 import { navFor } from "./nav.js";
 
@@ -7,6 +7,7 @@ export function Shell({ me }: { me: Me }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const items = navFor(me.member.role);
+  const counts = useQuery({ queryKey: ["inbox", "count"], queryFn: () => api<{ needsYou: number }>("/api/inbox/count"), refetchInterval: 5000 });
 
   async function logout() {
     await api("/auth/logout", { method: "POST" });
@@ -24,6 +25,11 @@ export function Shell({ me }: { me: Me }) {
         {items.map((item) => (
           <Link key={item.to} to={item.to} className="a-nav" activeProps={{ className: "a-nav on" }} activeOptions={{ exact: item.to === "/" }}>
             <span className="grow">{item.label}</span>
+            {item.count === "needsYou" && (counts.data?.needsYou ?? 0) > 0 && (
+              <span className="badge" aria-label={`${counts.data?.needsYou} need you`}>
+                {counts.data?.needsYou}
+              </span>
+            )}
           </Link>
         ))}
         <div className="grow" />

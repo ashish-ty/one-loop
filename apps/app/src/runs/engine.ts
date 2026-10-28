@@ -1,27 +1,29 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { evaluateCondition, flattenSteps, loopDefinitionSchema, parseCondition, type FlatStep, type LoopDefinition } from "@one-loop/domain";
-import { and, eq, lt, isNull, schema, sql } from "@one-loop/db";
+import { and, eq, isNull, lt, schema, sql } from "@one-loop/db";
 import type { Owner, RunnerEvent, TurnEnded, TurnSpec } from "@one-loop/protocol";
 import type { AppDeps } from "../context.js";
+import { InboxError, type InboxRow, type NeedsYouKind } from "../inbox/service.js";
 import { getSettings } from "../instance/settings.js";
 import { QUEUES } from "../jobs.js";
 import { redact } from "../redact.js";
 import { workdirFor } from "../workspaces/builder.js";
 import { secretEnv } from "../workspaces/scripts.js";
 import { checkoutRunBranch, runNames, runOwner, runRepos, runStartSteps, startRunContainer } from "./container.js";
-import { appendRunEvent } from "./events.js";
+import { appendRunEvent, type Tx } from "./events.js";
 import { buildPrompt } from "./prompt.js";
 import { feedbackFrom, runDeterministicProofs, type ProofOutcome } from "./proofs.js";
 
-type RunRow = typeof schema.runs.$inferSelect;
+export type RunRow = typeof schema.runs.$inferSelect;
+export type PassRow = typeof schema.passes.$inferSelect;
 type EndState = "done" | "failed" | "cancelled";
 
 export const VOLUME_RETENTION_DAYS = 7;
 const RUNNER_CONNECT_MS = 90_000;
 
 /** A Run's static context, loaded once per operation. */
-interface RunCtx {
+export interface RunCtx {
   run: RunRow;
   def: LoopDefinition;
   steps: FlatStep[];
@@ -29,34 +31,55 @@ interface RunCtx {
   brief: typeof schema.briefs.$inferSelect;
 }
 
+/** What a paused Run does once it is admitted again. */
+export type ResumeAction = { kind: "continue"; passId: string; text: string } | { kind: "evaluate"; passId: string } | { kind: "retry"; feedback: string | null } | { kind: "advance" };
+
+/** Hooks later slices add to a Pass: what happens once its deterministic Proofs pass. */
+export type AfterProofs = (ctx: RunCtx, pass: PassRow, turn: TurnEnded) => Promise<"handled" | "continue">;
+
+const FYI_KIND = { done: "run_done", failed: "run_failed", cancelled: "run_cancelled" } as const;
+
 /**
  * Drives Runs from Starting to an end state. Each Run's operations are serialised;
  * everything durable lives in Postgres, so a restart picks up from the Run's state.
+ * A pause always ends the turn, stops the container and releases the reservation;
+ * a resume goes back through admission and continues from the Run's resume action.
  */
 export class RunEngine {
   private readonly chains = new Map<string, Promise<void>>();
+  /** Hooks once a Pass's deterministic Proofs pass: approval, Judge, Gated actions. */
+  readonly afterProofs: AfterProofs[] = [];
+  /** Slices that need a say when a turn ends (Stop rules, interrupts). */
+  readonly turnEndListeners: Array<(ctx: RunCtx, pass: PassRow, t: TurnEnded) => Promise<"handled" | "continue">> = [];
+  /** Stop rules decide what a failed Pass leads to. */
+  readonly failureListeners: Array<(ctx: RunCtx, pass: PassRow, feedback: string, reason: "proof" | "error") => Promise<"handled" | "continue">> = [];
+  /** Every runner event of a Run, for slices that track usage or Proposals. */
+  readonly eventListeners: Array<(runId: string, event: RunnerEvent) => Promise<void> | void> = [];
 
   constructor(private readonly deps: AppDeps) {}
 
-  /** Wires the engine to the Run queue and the gateway. */
+  /** Wires the engine to the Run queue, the gateway and the Inbox. */
   attach(): void {
     this.deps.queue.onRunAdmitted((runId) => this.deps.jobs.send(QUEUES.runStart, { runId }).then(() => undefined));
     this.deps.gateway.onEvent((owner, event) => this.onRunnerEvent(owner, event));
+    this.deps.inbox.onAnswer("answer", (item, answer) => this.onAnswered(item, answer));
   }
 
   async startWorkers(): Promise<void> {
     await this.deps.jobs.work<{ runId: string }>(QUEUES.runStart, ({ runId }) => this.start(runId), { parallel: 4 });
     await this.deps.jobs.work(QUEUES.runVolumeRetention, () => this.pruneVolumes().then(() => undefined));
     await this.deps.jobs.schedule(QUEUES.runVolumeRetention, "17 * * * *");
+    await this.deps.jobs.work(QUEUES.inboxExpiry, () => this.expireItems().then(() => undefined));
+    await this.deps.jobs.schedule(QUEUES.inboxExpiry, "*/10 * * * *");
   }
 
-  private serial(runId: string, fn: () => Promise<void>): Promise<void> {
+  serial(runId: string, fn: () => Promise<void>): Promise<void> {
     const next = (this.chains.get(runId) ?? Promise.resolve()).then(fn).catch((e: unknown) => this.crash(runId, e));
     this.chains.set(runId, next);
     return next;
   }
 
-  private async load(runId: string): Promise<RunCtx | null> {
+  async load(runId: string): Promise<RunCtx | null> {
     const [run] = await this.deps.db.select().from(schema.runs).where(eq(schema.runs.id, runId));
     if (!run) return null;
     const [version] = await this.deps.db.select().from(schema.loopVersions).where(eq(schema.loopVersions.id, run.loopVersionId));
@@ -66,14 +89,16 @@ export class RunEngine {
     return { run, def, steps: flattenSteps(def), ws: ws!, brief: brief! };
   }
 
-  private async setState(runId: string, patch: Partial<RunRow>, event: Record<string, unknown>): Promise<void> {
-    await this.deps.db.transaction(async (tx) => {
-      await tx.update(schema.runs).set(patch).where(eq(schema.runs.id, runId));
-      await appendRunEvent(tx, runId, "state", event);
-    });
+  async log(runId: string, kind: string, payload: unknown): Promise<void> {
+    await this.deps.db.transaction((tx) => appendRunEvent(tx, runId, kind, payload).then(() => undefined));
   }
 
-  /** Starting: container from the Snapshot, the Run's branch checked out, start steps run. */
+  async scrub(workspaceId: string, text: string): Promise<string> {
+    const secrets = [...(await this.deps.secrets.revealAll("setup_secret", workspaceId)), ...(await this.deps.secrets.revealAll("run_secret", workspaceId))];
+    return redact(text, secrets.map((s) => s.value));
+  }
+
+  /** Starting: container from the Snapshot; on a first start the branch is checked out and start steps run. */
   start(runId: string): Promise<void> {
     return this.serial(runId, async () => {
       const ctx = await this.load(runId);
@@ -92,22 +117,23 @@ export class RunEngine {
         await this.log(run.id, "start_steps", { ok: start.ok, output: await this.scrub(ws.id, start.output) });
         if (!start.ok) return this.end(run, "failed", "setup", "The start steps failed.");
       }
-      await this.setState(run.id, { state: "running", reason: null, runningSince: new Date(), startedAt: run.startedAt ?? new Date() }, { state: "running" });
-      await this.advance(run.id);
+      await this.deps.db.transaction(async (tx) => {
+        await tx.update(schema.runs).set({ state: "running", reason: null, runningSince: new Date(), startedAt: run.startedAt ?? new Date(), resume: null }).where(eq(schema.runs.id, run.id));
+        await appendRunEvent(tx, run.id, "state", { state: "running", resumed: Boolean(run.startedAt) });
+      });
+      const fresh = (await this.load(run.id))!;
+      const resume = run.resume as ResumeAction | null;
+      if (!resume || resume.kind === "advance") return this.advance(run.id);
+      if (resume.kind === "retry") return this.startPass(fresh, resume.feedback);
+      const [pass] = await this.deps.db.select().from(schema.passes).where(eq(schema.passes.id, resume.passId));
+      if (!pass) return this.advance(run.id);
+      if (resume.kind === "continue") return this.runTurn(fresh, pass, resume.text, pass.sessionId);
+      return this.evaluateResumed(fresh, pass);
     });
   }
 
-  private async log(runId: string, kind: string, payload: unknown): Promise<void> {
-    await this.deps.db.transaction((tx) => appendRunEvent(tx, runId, kind, payload).then(() => undefined));
-  }
-
-  private async scrub(workspaceId: string, text: string): Promise<string> {
-    const secrets = [...(await this.deps.secrets.revealAll("setup_secret", workspaceId)), ...(await this.deps.secrets.revealAll("run_secret", workspaceId))];
-    return redact(text, secrets.map((s) => s.value));
-  }
-
   /** Moves to the next step that isn't skipped, or ends the Run Done. */
-  private async advance(runId: string): Promise<void> {
+  async advance(runId: string): Promise<void> {
     const ctx = await this.load(runId);
     if (!ctx || ctx.run.state !== "running") return;
     let index = ctx.run.stepIndex;
@@ -122,29 +148,41 @@ export class RunEngine {
     await this.startPass({ ...ctx, run: { ...ctx.run, stepIndex: index } }, null);
   }
 
-  private async startPass(ctx: RunCtx, feedback: string | null): Promise<void> {
-    const { run, def } = ctx;
-    const flat = ctx.steps[run.stepIndex]!;
-    const { step, repeat } = flat;
-    const settings = await getSettings(this.deps.db);
+  /** A new Pass of the current step, with the last failed Proof's feedback if any. */
+  async startPass(ctx: RunCtx, feedback: string | null): Promise<void> {
+    const { run } = ctx;
+    const { step, repeat } = ctx.steps[run.stepIndex]!;
     const [{ n } = { n: 0 }] = await this.deps.db
       .select({ n: sql<number>`count(*)::int` })
       .from(schema.passes)
       .where(and(eq(schema.passes.runId, run.id), eq(schema.passes.stepId, step.id)));
+    const repeatKey = repeat ? `repeat:${repeat.until}` : null;
     const [pass] = await this.deps.db.transaction(async (tx) => {
-      const rows = await tx.insert(schema.passes).values({ runId: run.id, stepId: step.id, repeatKey: repeat ? `repeat:${repeat.until}` : null, number: n + 1, feedback }).returning();
+      const rows = await tx.insert(schema.passes).values({ runId: run.id, stepId: step.id, repeatKey, number: n + 1, feedback }).returning();
       await appendRunEvent(tx, run.id, "step_started", { stepId: step.id, pass: n + 1, passId: rows[0]!.id });
       return rows;
     });
+    const text = buildPrompt(step, { requestText: ctx.brief.requestText, decisions: ctx.brief.decisions, inputs: run.inputs, outputs: run.outputs, feedback, setupSummary: (run.outputs.__setup_repair as { summary?: string } | undefined)?.summary ?? null });
+    await this.runTurn(ctx, pass!, text, await this.sessionFor(run.id, repeatKey));
+  }
+
+  /** Sends one prompt turn of a Pass to the runner. A Pass may take several turns (an answer continues it). */
+  async runTurn(ctx: RunCtx, pass: PassRow, text: string, resumeSessionId: string | null): Promise<void> {
+    const { run, def } = ctx;
+    const { step, repeat } = ctx.steps[run.stepIndex]!;
+    const settings = await getSettings(this.deps.db);
     const repos = await runRepos(this.deps, ctx.ws.id);
+    const turnNo = pass.turnId ? Number(pass.turnId.split(".")[1] ?? 0) + 1 : 1;
+    const turnId = `${pass.id}.${turnNo}`;
+    await this.deps.db.update(schema.passes).set({ turnId }).where(eq(schema.passes.id, pass.id));
     const turn: TurnSpec = {
-      turnId: pass!.id,
-      sessionKey: repeat ? `repeat:${repeat.until}` : `step:${step.id}`,
-      resumeSessionId: await this.sessionFor(run.id, repeat ? `repeat:${repeat.until}` : null),
+      turnId,
+      sessionKey: repeat ? `repeat:${repeat.until}` : `step:${step.id}:${pass.number}`,
+      resumeSessionId,
       harness: (repeat?.harness ?? step.harness ?? def.harness ?? settings.defaultHarness) as string,
       model: repeat?.model ?? step.model ?? def.model ?? settings.defaultModel,
       cwd: workdirFor(repos.map((r) => r.dir)),
-      text: buildPrompt(step, { requestText: ctx.brief.requestText, decisions: ctx.brief.decisions, inputs: run.inputs, outputs: run.outputs, feedback }),
+      text,
       outputFields: step.output,
       gated: step.gated as Array<Record<string, unknown>>,
       askMember: step.askMember ?? def.askMember,
@@ -170,17 +208,28 @@ export class RunEngine {
   private onRunnerEvent(owner: Owner, event: RunnerEvent): void {
     if (owner.kind !== "run") return;
     if (event.kind === "turn_ended") void this.serial(owner.id, () => this.onTurnEnded(owner.id, event.payload as TurnEnded));
+    for (const l of this.eventListeners) void l(owner.id, event);
   }
 
   private async onTurnEnded(runId: string, t: TurnEnded): Promise<void> {
     const ctx = await this.load(runId);
     if (!ctx || ctx.run.state !== "running") return;
-    const [pass] = await this.deps.db.select().from(schema.passes).where(eq(schema.passes.id, t.turnId));
-    if (!pass || pass.state !== "running") return;
-    await this.deps.db.update(schema.passes).set({ sessionId: t.sessionId, output: t.output, turnId: t.turnId }).where(eq(schema.passes.id, pass.id));
-    if (t.stopReason === "error" || t.error) return this.finishPass(ctx, pass.id, false, [], `The Harness failed: ${t.error ?? "unknown error"}`, "error");
+    const passId = t.turnId.split(".")[0]!;
+    const [pass] = await this.deps.db.select().from(schema.passes).where(eq(schema.passes.id, passId));
+    if (!pass || pass.state !== "running" || pass.turnId !== t.turnId) return;
+    await this.deps.db.update(schema.passes).set({ sessionId: t.sessionId ?? pass.sessionId, output: t.output ?? pass.output }).where(eq(schema.passes.id, pass.id));
+    const fresh = { ...pass, sessionId: t.sessionId ?? pass.sessionId, output: t.output ?? pass.output };
+    for (const l of this.turnEndListeners) if ((await l(ctx, fresh, t)) === "handled") return;
+    if (t.stopReason === "error" || t.error) return this.failPass(ctx, fresh, [], `The Harness failed: ${t.error ?? "unknown error"}`, "error");
     if (t.stopReason === "cancelled") return;
+    if (t.question) {
+      return this.pause(ctx.run, "inbox", { kind: "answer", payload: { question: t.question.question, suggestions: t.question.suggestions, passId: pass.id, stepId: pass.stepId } }, { kind: "continue", passId: pass.id, text: "" });
+    }
+    await this.evaluate(ctx, fresh, t);
+  }
 
+  /** Command then schema Proofs; then later slices (approval, Judge, Gated actions) via afterProofs. */
+  async evaluate(ctx: RunCtx, pass: PassRow, t: TurnEnded): Promise<void> {
     const { step } = ctx.steps[ctx.run.stepIndex]!;
     const runSecrets = await this.deps.secrets.revealAll("run_secret", ctx.ws.id);
     const repos = await runRepos(this.deps, ctx.ws.id);
@@ -193,55 +242,127 @@ export class RunEngine {
       runSecretNames: runSecrets.map((s) => s.name),
       turn: { output: t.output, outputError: t.outputError },
     });
-    const ok = results.every((r) => r.ok);
-    await this.finishPass(ctx, pass.id, ok, results, ok ? null : feedbackFrom(results), "proof", t.output);
+    await this.recordProofs(ctx, pass.id, results);
+    if (!results.every((r) => r.ok)) return this.failPass(ctx, pass, results, feedbackFrom(results), "proof");
+    for (const hook of this.afterProofs) if ((await hook(ctx, pass, t)) === "handled") return;
+    await this.passPass(ctx, pass, t.output);
   }
 
-  private async finishPass(ctx: RunCtx, passId: string, ok: boolean, results: ProofOutcome[], feedback: string | null, failReason: "proof" | "error", output?: Record<string, unknown> | null): Promise<void> {
-    const { step } = ctx.steps[ctx.run.stepIndex]!;
+  /** After a pause for approval, the pending Proofs are re-checked by the hooks. */
+  private async evaluateResumed(ctx: RunCtx, pass: PassRow): Promise<void> {
+    const t: TurnEnded = { turnId: pass.turnId ?? "", sessionKey: "", sessionId: pass.sessionId, stopReason: "end_turn", error: null, output: pass.output, outputError: null, nudged: false, proposals: [], question: null, costUsd: null };
+    for (const hook of this.afterProofs) if ((await hook(ctx, pass, t)) === "handled") return;
+    await this.passPass(ctx, pass, pass.output);
+  }
+
+  async recordProofs(ctx: RunCtx, passId: string, results: ProofOutcome[]): Promise<void> {
+    if (!results.length) return;
     const scrubbed = await Promise.all(results.map(async (r) => ({ ...r, output: await this.scrub(ctx.ws.id, r.output) })));
     await this.deps.db.transaction(async (tx) => {
       for (const r of scrubbed) await tx.insert(schema.proofResults).values({ passId, kind: r.kind, ok: r.ok, output: r.output.slice(-50_000), reasons: r.reasons });
-      await tx.update(schema.passes).set({ state: ok ? "passed" : "failed", endedAt: new Date() }).where(eq(schema.passes.id, passId));
-      if (ok) {
-        const outputs = { ...ctx.run.outputs, ...(output ? { [step.id]: output } : {}) };
-        await tx.update(schema.runs).set({ outputs, stepIndex: ctx.run.stepIndex + 1 }).where(eq(schema.runs.id, ctx.run.id));
-      }
-      await appendRunEvent(tx, ctx.run.id, "step_ended", { stepId: step.id, passId, ok, proofs: scrubbed.map((r) => ({ kind: r.kind, ok: r.ok, reasons: r.reasons })) });
     });
-    if (ok) return this.advance(ctx.run.id);
-    return this.end(ctx.run, "failed", failReason, feedback);
   }
 
-  /** Ends a Run: state, reservation and tokens in one go, then the container is removed and its logs kept. */
+  /** The step's Proof passed: store its output by name and move on. */
+  async passPass(ctx: RunCtx, pass: PassRow, output: Record<string, unknown> | null): Promise<void> {
+    const { step } = ctx.steps[ctx.run.stepIndex]!;
+    await this.deps.db.transaction(async (tx) => {
+      await tx.update(schema.passes).set({ state: "passed", endedAt: new Date() }).where(eq(schema.passes.id, pass.id));
+      const outputs = { ...ctx.run.outputs, ...(output ? { [step.id]: output } : {}) };
+      await tx.update(schema.runs).set({ outputs, stepIndex: ctx.run.stepIndex + 1 }).where(eq(schema.runs.id, ctx.run.id));
+      await appendRunEvent(tx, ctx.run.id, "step_ended", { stepId: step.id, passId: pass.id, ok: true });
+    });
+    await this.advance(ctx.run.id);
+  }
+
+  /** A failed Proof. Stop rules decide whether another Pass runs; without them the Run fails. */
+  async failPass(ctx: RunCtx, pass: PassRow, results: ProofOutcome[], feedback: string, reason: "proof" | "error"): Promise<void> {
+    const { step } = ctx.steps[ctx.run.stepIndex]!;
+    await this.deps.db.transaction(async (tx) => {
+      await tx.update(schema.passes).set({ state: "failed", endedAt: new Date() }).where(eq(schema.passes.id, pass.id));
+      await appendRunEvent(tx, ctx.run.id, "step_ended", { stepId: step.id, passId: pass.id, ok: false, reason, proofs: results.map((r) => ({ kind: r.kind, ok: r.ok, reasons: r.reasons })) });
+    });
+    for (const l of this.failureListeners) if ((await l(ctx, pass, feedback, reason)) === "handled") return;
+    return this.end(ctx.run, "failed", reason, feedback);
+  }
+
+  /**
+   * Pauses a Run: the turn has ended, the session is on the Run's volume. In one
+   * transaction the state, running time, Inbox item and reservation change; then
+   * the container stops. Nothing is live while paused (ADR 0007).
+   */
+  async pause(run: RunRow, reason: "inbox" | "environment" | "pause-all", item: { kind: NeedsYouKind; payload: Record<string, unknown> } | null, resume: ResumeAction): Promise<void> {
+    const now = new Date();
+    const runningMs = run.runningMs + (run.runningSince ? now.getTime() - run.runningSince.getTime() : 0);
+    const def = (await this.load(run.id))!.def;
+    const settings = await getSettings(this.deps.db);
+    await this.deps.db.transaction(async (tx) => {
+      await tx.update(schema.runs).set({ state: "paused", reason, runningSince: null, runningMs, resume }).where(eq(schema.runs.id, run.id));
+      const opened = item ? await this.deps.inbox.openForRun(tx, run, item.kind, item.payload, def.inboxExpiryDays ?? settings.inboxExpiryDays) : null;
+      await appendRunEvent(tx, run.id, "state", { state: "paused", reason, item: opened ? { id: opened.id, kind: opened.kind } : null });
+      await this.deps.queue.release("run", run.id, tx);
+    });
+    await this.deps.tokens.revoke(runOwner(run.id), "all", "Run paused");
+    await this.teardown(run.id);
+  }
+
+  /** Sends a paused Run back through admission. */
+  async requeue(tx: Tx, runId: string, resume: ResumeAction | null, event: Record<string, unknown> = {}): Promise<void> {
+    await tx.update(schema.runs).set({ state: "queued", reason: null, queuedAt: new Date(), ...(resume ? { resume } : {}) }).where(eq(schema.runs.id, runId));
+    await appendRunEvent(tx, runId, "state", { state: "queued", ...event });
+  }
+
+  /** An Answer item: the answer goes to the resumed session. */
+  private async onAnswered(item: InboxRow, answer: Record<string, unknown>): Promise<void> {
+    const text = String(answer.text ?? "").trim();
+    if (!text) throw new InboxError(400, "empty_answer", "Write an answer.");
+    await this.serial(item.runId!, async () => {
+      const [run] = await this.deps.db.select().from(schema.runs).where(eq(schema.runs.id, item.runId!));
+      if (!run || run.state !== "paused") return;
+      const resume = run.resume as ResumeAction;
+      await this.deps.db.transaction(async (tx) => {
+        if (!(await this.deps.inbox.resolve(tx, item.id, "answered", { text }))) return;
+        await appendRunEvent(tx, run.id, "member_answered", { question: item.payload.question, answer: text });
+        await this.requeue(tx, run.id, { kind: "continue", passId: (resume as { passId: string }).passId, text: `The Member answered your question.\n\nQuestion: ${String(item.payload.question)}\nAnswer: ${text}\n\nCarry on with the step.` });
+      });
+    });
+    this.deps.queue.kick();
+  }
+
+  /** Ends a Run: state, reservation, Inbox and tokens in one go, then the container is removed and its logs kept. */
   async end(run: RunRow, state: EndState, reason: string | null, message: string | null): Promise<void> {
     const now = new Date();
     const runningMs = run.runningMs + (run.runningSince ? now.getTime() - run.runningSince.getTime() : 0);
     await this.deps.db.transaction(async (tx) => {
-      await tx.update(schema.runs).set({ state, reason, errorMessage: message, endedAt: now, runningSince: null, runningMs }).where(eq(schema.runs.id, run.id));
+      await tx.update(schema.runs).set({ state, reason, errorMessage: message, endedAt: now, runningSince: null, runningMs, resume: null }).where(eq(schema.runs.id, run.id));
       await appendRunEvent(tx, run.id, "state", { state, reason, message });
       await this.deps.queue.release("run", run.id, tx);
+      await tx
+        .update(schema.inboxItems)
+        .set({ state: "cancelled", resolvedAt: now })
+        .where(and(eq(schema.inboxItems.runId, run.id), eq(schema.inboxItems.tier, "needs_you"), eq(schema.inboxItems.state, "open")));
+      await this.deps.inbox.fyi(tx, run.ownerId, FYI_KIND[state], { title: run.title, reason, message }, run.id);
     });
     await this.deps.tokens.revoke(runOwner(run.id), "all", `Run ${state}`);
     await this.teardown(run.id);
   }
 
-  /** Removes the Run's container and network, keeping its logs on the data volume and its volumes for retention. */
+  /** Removes the Run's containers and network, keeping their logs on the data volume and the volumes for retention. */
   async teardown(runId: string): Promise<void> {
     const containers = await this.deps.launcher.list(runOwner(runId)).catch(() => []);
     for (const c of containers) {
       const removed = await this.deps.launcher.remove(c.id).catch(() => null);
-      if (removed) {
-        const dir = join(this.deps.config.dataDir, "runs", runId);
-        try {
-          mkdirSync(dir, { recursive: true });
-          writeFileSync(join(dir, `${c.role}-${c.id.slice(0, 12)}.log`), removed.logs);
-        } catch {
-          // the data volume is best effort for container logs
-        }
-        if (removed.oomKilled) await this.log(runId, "oom_killed", { role: c.role });
+      if (!removed) continue;
+      const dir = join(this.deps.config.dataDir, "runs", runId);
+      try {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, `${c.role}-${c.id.slice(0, 12)}.log`), removed.logs);
+      } catch {
+        // the data volume is best effort for container logs
       }
+      if (removed.oomKilled) await this.log(runId, "oom_killed", { role: c.role });
     }
+    await this.deps.db.update(schema.runs).set({ containerId: null }).where(eq(schema.runs.id, runId));
     await this.deps.launcher.removeNetwork(runNames(runId).network).catch(() => undefined);
   }
 
@@ -251,6 +372,25 @@ export class RunEngine {
     const [run] = await this.deps.db.select().from(schema.runs).where(eq(schema.runs.id, runId));
     if (!run || ["done", "failed", "cancelled"].includes(run.state)) return;
     await this.end(run, "failed", "error", (error as Error).message).catch((e: unknown) => console.error("ending a crashed run failed", e));
+  }
+
+  /** Warns on day 6 and ends Runs whose Needs-you item went unanswered for the expiry period. */
+  async expireItems(now = new Date()): Promise<{ warned: number; expired: number }> {
+    const due = await this.deps.inbox.dueForWarning(now);
+    for (const item of due) {
+      await this.deps.inbox.fyi(this.deps.db, item.recipientId, "expiry_warning", { itemId: item.id, kind: item.kind, expiresAt: item.expiresAt?.toISOString() }, item.runId);
+    }
+    await this.deps.inbox.markWarned(due.map((i) => i.id));
+    const expired = await this.deps.inbox.expired(now);
+    for (const item of expired) {
+      if (!item.runId) continue;
+      await this.serial(item.runId, async () => {
+        const [run] = await this.deps.db.select().from(schema.runs).where(eq(schema.runs.id, item.runId!));
+        await this.deps.db.transaction((tx) => this.deps.inbox.resolve(tx, item.id, "expired", null).then(() => undefined));
+        if (run && run.state === "paused") await this.end(run, "failed", "expired", "Nobody answered its Inbox item in time.");
+      });
+    }
+    return { warned: due.length, expired: expired.length };
   }
 
   /** Deletes ended Runs' volumes after the retention period. */

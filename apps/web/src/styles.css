@@ -90,3 +90,6 @@ a.loop-tile:hover { border-color: var(--accent); }
 .pill.tool-completed { background: var(--ok-soft); color: var(--ok); }
 .pill.tool-failed { background: var(--bad-soft); color: var(--bad); }
 .meter { font-size: 13px; padding: 4px 0; }
+.item-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; }
+.item-card.needs_you { border-left: 3px solid var(--bad); }
+.split .detail .item-card { border: none; padding: 4px; }

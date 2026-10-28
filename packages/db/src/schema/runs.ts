@@ -74,6 +74,8 @@ export const runs = pgTable(
     stepIndex: integer("step_index").notNull().default(0),
     containerId: text("container_id"),
     errorMessage: text("error_message"),
+    /** What to do when a paused Run is admitted again: continue a Pass with an answer, act on approvals, and so on. */
+    resume: jsonb("resume").$type<Record<string, unknown>>(),
     retryOf: uuid("retry_of"),
     handedOffFrom: uuid("handed_off_from"),
     conversationId: uuid("conversation_id"),

@@ -6,6 +6,7 @@ import type { InstallConfig } from "./config.js";
 import type { Cipher } from "./crypto.js";
 import type { DomainEvents } from "./events.js";
 import type { Gateway } from "./gateway/gateway.js";
+import type { InboxService } from "./inbox/service.js";
 import type { Jobs } from "./jobs.js";
 import type { ProxyMetrics } from "./proxy/proxy.js";
 import type { RunEngine } from "./runs/engine.js";
@@ -37,6 +38,7 @@ export interface AppDeps {
   queue: RunQueue;
   engine: RunEngine;
   runEvents: RunEventHub;
+  inbox: InboxService;
 }
 
 export function publicUrl(config: InstallConfig): string {

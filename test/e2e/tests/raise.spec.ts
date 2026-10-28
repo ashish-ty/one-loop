@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { control, invite, loginAs } from "../fixtures.js";
+import { ensureNotesWorkspace, invite, loginAs } from "../fixtures.js";
 
 const LOOP = `oneLoop: 1
 name: Write a note
@@ -24,20 +24,8 @@ steps:
 
 test("a Contributor raises a one-step Loop through the form and it runs to Done", async ({ page, browser }) => {
   test.setTimeout(300_000);
-  await control("github/repos", { fullPath: "acme/notes", defaultBranch: "main" });
   await loginAs(page, "github", "first-admin");
-  await page.goto("/admin/repositories");
-  await page.getByRole("button", { name: "Connect from GitHub" }).click();
-  await page.getByRole("row", { name: /acme\/notes/ }).getByRole("button", { name: "Connect" }).click();
-  await expect(page.getByRole("row", { name: /acme\/notes.*GitHub/ })).toContainText("ok");
-
-  await page.goto("/workspaces/new");
-  await page.getByLabel("Workspace name").fill("notes");
-  await page.getByRole("row").or(page.locator("label")).filter({ hasText: "acme/notes" }).getByRole("checkbox").check();
-  await page.getByLabel("CPUs").fill("1");
-  await page.getByLabel("Memory").fill("1024");
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText(/Snapshot: good/)).toBeVisible({ timeout: 150_000 });
+  await ensureNotesWorkspace(page);
 
   await page.goto("/loops");
   await page.getByRole("button", { name: "Import YAML" }).click();

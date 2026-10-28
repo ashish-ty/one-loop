@@ -5,6 +5,7 @@ export const QUEUES = {
   snapshotNightly: "snapshot-nightly",
   runStart: "run-start",
   runVolumeRetention: "run-volume-retention",
+  inboxExpiry: "inbox-expiry",
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

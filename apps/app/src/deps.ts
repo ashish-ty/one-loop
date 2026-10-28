@@ -16,6 +16,7 @@ import { DbEventSink } from "./gateway/sink.js";
 import { TokenStore } from "./tokens.js";
 import { ProxyMetrics } from "./proxy/proxy.js";
 import { RunEngine } from "./runs/engine.js";
+import { InboxService } from "./inbox/service.js";
 import { RunEventHub } from "./runs/live.js";
 import { RunQueue } from "./runs/queue.js";
 
@@ -39,6 +40,7 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
     tokens,
     gateway: new Gateway(tokens, new DbEventSink(db, config.dataDir)),
     runEvents: new RunEventHub(pool),
+    inbox: new InboxService(db),
     proxyMetrics: new ProxyMetrics(),
   } as AppDeps;
   deps.snapshots = new SnapshotBuilder(deps);

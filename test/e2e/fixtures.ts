@@ -37,3 +37,46 @@ export async function invite(page: Page, host: "github" | "gitlab", username: st
   );
   expect(res).toBe(201);
 }
+
+/** Calls the app's API from the page, as the logged-in Member. */
+export async function apiCall<T>(page: Page, method: string, path: string, body?: unknown): Promise<{ status: number; data: T }> {
+  return page.evaluate(
+    async ({ method, path, body }) => {
+      const me = (await (await fetch("/api/me")).json()) as { csrfToken: string };
+      const r = await fetch(path, { method, headers: { "content-type": "application/json", "x-csrf-token": me.csrfToken }, body: body === undefined ? undefined : JSON.stringify(body) });
+      const text = await r.text();
+      return { status: r.status, data: (text ? JSON.parse(text) : null) as T };
+    },
+    { method, path, body },
+  );
+}
+
+/**
+ * Makes sure the "notes" Workspace exists on acme/notes with a good Snapshot. Idempotent:
+ * specs share one Instance. Needs an Admin page.
+ */
+export async function ensureNotesWorkspace(page: Page): Promise<string> {
+  await control("github/repos", { fullPath: "acme/notes", defaultBranch: "main" });
+  const repos = await apiCall<{ repositories: Array<{ id: string; fullPath: string }> }>(page, "GET", "/api/admin/repositories");
+  let repoId = repos.data.repositories.find((r) => r.fullPath === "acme/notes")?.id;
+  if (!repoId) {
+    const avail = await apiCall<{ repositories: Array<{ externalId: string; fullPath: string }> }>(page, "GET", "/api/admin/repositories/available?host=github");
+    const ext = avail.data.repositories.find((r) => r.fullPath === "acme/notes")!.externalId;
+    repoId = (await apiCall<{ repository: { id: string } }>(page, "POST", "/api/admin/repositories", { host: "github", externalId: ext })).data.repository.id;
+  }
+  const list = await apiCall<{ workspaces: Array<{ id: string; name: string }> }>(page, "GET", "/api/workspaces");
+  let wsId = list.data.workspaces.find((w) => w.name === "notes")?.id;
+  if (!wsId) {
+    wsId = (await apiCall<{ id: string }>(page, "POST", "/api/workspaces", { name: "notes", repositories: [{ repositoryId: repoId, dir: "notes" }], cpus: 1, memoryMb: 1024, diskGb: 10, checkCommand: "test -f README.md" })).data.id;
+  }
+  await expect
+    .poll(async () => (await apiCall<{ workspace: { snapshot: { lastGood: unknown } } }>(page, "GET", `/api/workspaces/${wsId}`)).data.workspace.snapshot.lastGood !== null, { timeout: 150_000 })
+    .toBe(true);
+  return wsId;
+}
+
+export async function importLoop(page: Page, yaml: string): Promise<string> {
+  const res = await apiCall<{ id: string }>(page, "POST", "/api/loops/import", { yaml });
+  expect([200, 201]).toContain(res.status);
+  return res.data.id;
+}

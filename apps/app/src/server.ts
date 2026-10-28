@@ -8,6 +8,7 @@ import { harnessRoutes } from "./harness/routes.js";
 import { memberRoutes } from "./members/routes.js";
 import { repositoryRoutes, subscribeRepositoryEvents } from "./repositories/routes.js";
 import { capacityRoutes } from "./instance/capacity-routes.js";
+import { inboxRoutes } from "./inbox/routes.js";
 import { loopRoutes } from "./loops/routes.js";
 import { runRoutes, runStreamRoutes } from "./runs/routes.js";
 import { proxyRoutes } from "./proxy/proxy.js";
@@ -34,7 +35,7 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     const api = deps.api;
     subscribeRepositoryEvents(api);
     await app.register(async (scope) => proxyRoutes(scope, api));
-    for (const routes of [authRoutes, memberRoutes, harnessRoutes, repositoryRoutes, workspaceRoutes, loopRoutes, capacityRoutes, runRoutes, runStreamRoutes]) {
+    for (const routes of [authRoutes, memberRoutes, harnessRoutes, repositoryRoutes, workspaceRoutes, loopRoutes, capacityRoutes, runRoutes, runStreamRoutes, inboxRoutes]) {
       await app.register(async (scope) => routes(scope, api));
     }
   }

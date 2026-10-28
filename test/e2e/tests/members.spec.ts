@@ -30,7 +30,7 @@ test("an Admin invites a GitLab Contributor, changes their Role, removes them, a
   await expect(other).toHaveURL(/\/login/);
 
   await page.getByRole("link", { name: "Audit" }).click();
-  await expect(page.getByText("member.removed")).toBeVisible();
-  await expect(page.getByText("member.role_changed")).toBeVisible();
-  await expect(page.getByText("invite.created")).toBeVisible();
+  await expect(page.getByText("member.removed").first()).toBeVisible();
+  await expect(page.getByText("member.role_changed").first()).toBeVisible();
+  await expect(page.getByText("invite.created").first()).toBeVisible();
 });

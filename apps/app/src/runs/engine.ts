@@ -13,6 +13,7 @@ import { secretEnv } from "../workspaces/scripts.js";
 import { checkoutRunBranch, runNames, runOwner, runRepos, runStartSteps, ServicesUnhealthyError, startRunContainer, type StartedContainer } from "./container.js";
 import { appendRunEvent, type Tx } from "./events.js";
 import { IssueError, snapshotIssues } from "./issues.js";
+import { repairStep, SETUP_REPAIR, startSetupRepair } from "./repair.js";
 import { releasePorts } from "./ports.js";
 import { buildPrompt } from "./prompt.js";
 import { feedbackFrom, runDeterministicProofs, type ProofOutcome } from "./proofs.js";
@@ -146,13 +147,15 @@ export class RunEngine {
       if (!(await this.stillStarting(run.id))) return this.teardown(run.id);
       if (started.servicesLog) await this.log(run.id, "services", { ok: true, logs: started.servicesLog });
       await this.deps.gateway.waitForRunner(runOwner(run.id), RUNNER_CONNECT_MS);
+      let repairLog: string | null = null;
       if (!run.startedAt) {
         const checkout = await checkoutRunBranch(this.deps, run, repos);
         await this.log(run.id, "checkout", { ok: checkout.ok, logs: checkout.logs });
         if (!checkout.ok) return this.end(run, "failed", "setup", "Checking out the Run's branch failed.");
         const start = await runStartSteps(this.deps, ws, containerId, workdir);
         await this.log(run.id, "start_steps", { ok: start.ok, output: await this.scrub(ws.id, start.output) });
-        if (!start.ok) return this.end(run, "failed", "setup", "The start steps failed.");
+        // Failed start steps get one Setup repair turn once the Run is running (ADR 0010).
+        if (!start.ok) repairLog = start.output;
       }
       // A Cancel while Starting ends the Run outside this chain; whatever was started since goes too.
       const nowRunning = await this.deps.db.transaction(async (tx) => {
@@ -166,6 +169,7 @@ export class RunEngine {
       });
       if (!nowRunning) return this.teardown(run.id);
       const fresh = (await this.load(run.id))!;
+      if (repairLog !== null) return startSetupRepair(this.deps, this, fresh, repairLog);
       const resume = run.resume as ResumeAction | null;
       if (!resume || resume.kind === "advance") return this.advance(run.id);
       if (resume.kind === "retry") return this.startPass(fresh, resume.feedback);
@@ -221,7 +225,7 @@ export class RunEngine {
     for (const l of this.beforeTurnListeners) if ((await l(ctx, pass, prompt, resumeSessionId)) === "handled") return;
     let text = prompt;
     const { run, def } = ctx;
-    const { step, repeat } = ctx.steps[run.stepIndex]!;
+    const { step, repeat } = pass.stepId === SETUP_REPAIR ? { step: repairStep(ctx), repeat: undefined } : ctx.steps[run.stepIndex]!;
     const settings = await getSettings(this.deps.db);
     const repos = await runRepos(this.deps, ctx.ws.id);
     const turnNo = pass.turnId ? Number(pass.turnId.split(".")[1] ?? 0) + 1 : 1;

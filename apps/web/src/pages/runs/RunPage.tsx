@@ -52,9 +52,14 @@ interface RunPageData {
 
 const proofLabel = (p: Record<string, unknown>) => Object.keys(p)[0] ?? "proof";
 
+const SETUP_REPAIR = "__setup_repair";
+
 function StepTree({ data, counts, pinned, onPin }: { data: RunPageData; counts: Map<string, number>; pinned: string | null; onPin: (id: string) => void }) {
   type Flat = { id?: string; title?: string; proof?: Array<Record<string, unknown>>; repeat?: StepDef["repeat"] };
-  const flat: Flat[] = data.definition.steps.flatMap((s): Flat[] => (s.repeat ? s.repeat.steps.map((x) => ({ ...x, repeat: s.repeat })) : [{ id: s.id, title: s.title, proof: s.proof }]));
+  const steps: Flat[] = data.definition.steps.flatMap((s): Flat[] => (s.repeat ? s.repeat.steps.map((x) => ({ ...x, repeat: s.repeat })) : [{ id: s.id, title: s.title, proof: s.proof }]));
+  // The Setup repair turn, when start steps failed, is its own row before step one.
+  const repaired = data.passes.some((p) => p.stepId === SETUP_REPAIR);
+  const flat: Flat[] = repaired ? [{ id: SETUP_REPAIR, title: "Setup repair", proof: [{ command: "start steps pass" }] }, ...steps] : steps;
   return (
     <nav className="step-tree" aria-label="Steps">
       {flat.map((s, i) => (

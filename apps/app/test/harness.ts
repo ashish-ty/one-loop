@@ -43,6 +43,19 @@ const idFor = (host: string, username: string) => {
 export interface HarnessOptions {
   /** Runs an in-process launcher against host Docker, with run-base built. */
   launcher?: boolean;
+  /** Listens on a real port (all interfaces), so Run containers can dial the gateway and proxy. */
+  listen?: boolean;
+}
+
+async function freePort(): Promise<number> {
+  const { createServer } = await import("node:net");
+  return new Promise((resolve) => {
+    const srv = createServer();
+    srv.listen(0, () => {
+      const port = (srv.address() as { port: number }).port;
+      srv.close(() => resolve(port));
+    });
+  });
 }
 
 const RUN_BASE_TEST_IMAGE = "one-loop/run-base:test";
@@ -89,6 +102,7 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}, optio
     instanceId,
     runBaseImage: RUN_BASE_TEST_IMAGE,
     ...(launcher ? { launcherSocket: launcher.socket } : {}),
+    ...(options.listen ? { listen: { host: "0.0.0.0", port: await freePort() } } : {}),
     ...overrides,
   });
   if (!parsed.ok) throw new Error(parsed.errors.join("; "));
@@ -99,6 +113,7 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}, optio
   });
   await deps.jobs.start();
   const app = await buildServer({ webRoot: web, checkDatabase: async () => true, api: deps });
+  if (options.listen) await app.listen({ host: "0.0.0.0", port: parsed.config.listen.port });
 
   async function loginRaw(host: "github" | "gitlab", username: string): Promise<LightMyRequestResponse> {
     const id = idFor(host, username);

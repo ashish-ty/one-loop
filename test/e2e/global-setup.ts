@@ -50,7 +50,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     previewDomain: "preview.oneloop.test",
     publicUrl: `http://127.0.0.1:${APP_PORT}`,
     tls: { mode: "off" },
-    listen: { host: "127.0.0.1", port: APP_PORT },
+    listen: { host: "0.0.0.0", port: APP_PORT },
     databaseUrl: db.url,
     masterKeyFile: join(dir, "master.key"),
     dataDir: join(dir, "data"),

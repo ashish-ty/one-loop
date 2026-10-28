@@ -50,6 +50,7 @@ async function main(): Promise<void> {
     acquire: () => acquireLeadership(pool),
     onLead: () => {
       void startSnapshotWorkers(deps).catch((e: unknown) => console.error("snapshot workers failed to start", e));
+      void deps.engine.startWorkers().catch((e: unknown) => console.error("run workers failed to start", e));
       deps.queue.start();
       return () => deps.queue.stop();
     },

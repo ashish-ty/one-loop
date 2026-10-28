@@ -3,6 +3,8 @@ import PgBoss from "pg-boss";
 export const QUEUES = {
   snapshotBuild: "snapshot-build",
   snapshotNightly: "snapshot-nightly",
+  runStart: "run-start",
+  runVolumeRetention: "run-volume-retention",
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
@@ -35,10 +37,17 @@ export class Jobs {
   }
 
   /** One job at a time per queue: Snapshot builds run serially, behind Runs. */
-  async work<T>(name: QueueName, handler: (data: T) => Promise<void>): Promise<string> {
-    return this.boss.work<T>(name, { batchSize: 1, pollingIntervalSeconds: 1 }, async ([job]) => {
-      if (job) await handler(job.data);
-    });
+  async work<T>(name: QueueName, handler: (data: T) => Promise<void>, opts: { parallel?: number } = {}): Promise<string> {
+    // pg-boss workers take one job per fetch; several workers run jobs side by side.
+    const ids: string[] = [];
+    for (let i = 0; i < (opts.parallel ?? 1); i++) {
+      ids.push(
+        await this.boss.work<T>(name, { batchSize: 1, pollingIntervalSeconds: 1 }, async ([job]) => {
+          if (job) await handler(job.data);
+        }),
+      );
+    }
+    return ids[0]!;
   }
 
   async schedule(name: QueueName, cron: string): Promise<void> {

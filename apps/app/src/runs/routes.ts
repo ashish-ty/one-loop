@@ -1,0 +1,115 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { aliasedTable, and, asc, desc, eq, gt, inArray, schema, type SQL } from "@one-loop/db";
+import { member } from "../auth/plugin.js";
+import type { AppDeps } from "../context.js";
+import { fail, typed } from "../http.js";
+import { RaiseError, raiseRun } from "./raise.js";
+
+const idParams = z.object({ id: z.string().uuid() });
+const STATES = ["queued", "starting", "running", "paused", "done", "failed", "cancelled"] as const;
+
+export async function runRoutes(app: FastifyInstance, deps: AppDeps): Promise<void> {
+  const r = typed(app);
+  const { db } = deps;
+  const owner = aliasedTable(schema.members, "owner");
+
+  r.post(
+    "/api/runs",
+    {
+      config: { access: "run.raise" },
+      schema: { body: z.object({ loopId: z.string().uuid(), version: z.number().int().min(1).optional(), workspaceId: z.string().uuid(), requestText: z.string().trim().min(1).max(50_000), inputs: z.record(z.unknown()).default({}), title: z.string().max(200).optional() }) },
+    },
+    async (req, reply) => {
+      try {
+        const res = await raiseRun(deps, member(req), req.body);
+        return reply.code(201).send({ id: res.runId, state: res.state });
+      } catch (error) {
+        if (error instanceof RaiseError) return fail(reply, error.status, error.code, error.message);
+        throw error;
+      }
+    },
+  );
+
+  r.get(
+    "/api/runs",
+    {
+      config: { access: "member" },
+      schema: { querystring: z.object({ mine: z.coerce.boolean().optional(), state: z.enum(STATES).optional(), loopId: z.string().uuid().optional(), workspaceId: z.string().uuid().optional(), ownerId: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(500).default(100) }) },
+    },
+    async (req) => {
+      const q = req.query;
+      const where: SQL[] = [];
+      if (q.mine) where.push(eq(schema.runs.ownerId, member(req).id));
+      if (q.state) where.push(eq(schema.runs.state, q.state));
+      if (q.loopId) where.push(eq(schema.runs.loopId, q.loopId));
+      if (q.workspaceId) where.push(eq(schema.runs.workspaceId, q.workspaceId));
+      if (q.ownerId) where.push(eq(schema.runs.ownerId, q.ownerId));
+      const rows = await db
+        .select({ run: schema.runs, loopName: schema.loops.name, workspaceName: schema.workspaces.name, ownerName: owner.displayName })
+        .from(schema.runs)
+        .innerJoin(schema.loops, eq(schema.loops.id, schema.runs.loopId))
+        .innerJoin(schema.workspaces, eq(schema.workspaces.id, schema.runs.workspaceId))
+        .innerJoin(owner, eq(owner.id, schema.runs.ownerId))
+        .where(where.length ? and(...where) : undefined)
+        .orderBy(desc(schema.runs.createdAt))
+        .limit(q.limit);
+      return { runs: rows.map((x) => runSummary(x.run, x.loopName, x.workspaceName, x.ownerName)) };
+    },
+  );
+
+  r.get("/api/runs/:id", { config: { access: "member" }, schema: { params: idParams } }, async (req, reply) => {
+    const [row] = await db
+      .select({ run: schema.runs, loopName: schema.loops.name, workspaceName: schema.workspaces.name, ownerName: owner.displayName, brief: schema.briefs, definition: schema.loopVersions.definition })
+      .from(schema.runs)
+      .innerJoin(schema.loops, eq(schema.loops.id, schema.runs.loopId))
+      .innerJoin(schema.loopVersions, eq(schema.loopVersions.id, schema.runs.loopVersionId))
+      .innerJoin(schema.workspaces, eq(schema.workspaces.id, schema.runs.workspaceId))
+      .innerJoin(owner, eq(owner.id, schema.runs.ownerId))
+      .innerJoin(schema.briefs, eq(schema.briefs.id, schema.runs.briefId))
+      .where(eq(schema.runs.id, req.params.id));
+    if (!row) return fail(reply, 404, "not_found", "No such Run.");
+    const passes = await db.select().from(schema.passes).where(eq(schema.passes.runId, row.run.id)).orderBy(asc(schema.passes.startedAt));
+    const proofs = passes.length ? await db.select().from(schema.proofResults).where(inArray(schema.proofResults.passId, passes.map((p) => p.id))).orderBy(asc(schema.proofResults.at)) : [];
+    return {
+      run: { ...runSummary(row.run, row.loopName, row.workspaceName, row.ownerName), outputs: row.run.outputs, inputs: row.run.inputs, errorMessage: row.run.errorMessage, isOwner: row.run.ownerId === member(req).id },
+      brief: { requestText: row.brief.requestText, decisions: row.brief.decisions, inputs: row.brief.inputs },
+      definition: row.definition,
+      passes: passes.map((p) => ({ ...p, proofs: proofs.filter((x) => x.passId === p.id) })),
+    };
+  });
+
+  r.get("/api/runs/:id/events", { config: { access: "member" }, schema: { params: idParams, querystring: z.object({ after: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(5000).default(1000) }) } }, async (req) => {
+    const rows = await db
+      .select()
+      .from(schema.runEvents)
+      .where(and(eq(schema.runEvents.runId, req.params.id), gt(schema.runEvents.seq, req.query.after)))
+      .orderBy(asc(schema.runEvents.seq))
+      .limit(req.query.limit);
+    return { events: rows.map((e) => ({ seq: e.seq, kind: e.kind, source: e.source, payload: e.payload, at: e.at })) };
+  });
+}
+
+export function runSummary(run: typeof schema.runs.$inferSelect, loopName: string, workspaceName: string, ownerName: string) {
+  return {
+    id: run.id,
+    shortId: run.shortId,
+    title: run.title,
+    state: run.state,
+    reason: run.reason,
+    waitReason: run.waitReason,
+    loopId: run.loopId,
+    loopName,
+    loopVersion: run.loopVersion,
+    workspaceId: run.workspaceId,
+    workspaceName,
+    ownerId: run.ownerId,
+    ownerName,
+    costUsd: run.costUsd,
+    branch: run.branch,
+    stepIndex: run.stepIndex,
+    createdAt: run.createdAt,
+    startedAt: run.startedAt,
+    endedAt: run.endedAt,
+  };
+}

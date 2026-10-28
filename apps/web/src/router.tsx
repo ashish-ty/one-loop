@@ -11,6 +11,8 @@ import { Login } from "./pages/Login.js";
 import { Placeholder } from "./pages/Placeholder.js";
 import { Shell } from "./shell/Shell.js";
 import { LoopPage } from "./pages/loops/LoopPage.js";
+import { RaiseForm } from "./pages/runs/RaiseForm.js";
+import { RunPage } from "./pages/runs/RunPage.js";
 import { LoopsList } from "./pages/loops/LoopsList.js";
 import { WorkspacePage } from "./pages/workspaces/WorkspacePage.js";
 import { WorkspacesList } from "./pages/workspaces/WorkspacesList.js";
@@ -49,6 +51,11 @@ const adminRoute = createRoute({ getParentRoute: () => appRoute, path: "/admin",
 const adminPage = <P extends string>(path: P, component: () => React.ReactNode) => createRoute({ getParentRoute: () => adminRoute, path, component });
 const adminSoon = <P extends string>(path: P) => adminPage(path, () => <div className="empty muted">Nothing here yet.</div>);
 
+function RunRoute() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  return <RunPage key={id} id={id} />;
+}
+
 function LoopRoute() {
   const { id } = useParams({ strict: false }) as { id: string };
   return <LoopPage key={id} id={id} />;
@@ -63,7 +70,8 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   appRoute.addChildren([
     page("/", "My work"),
-    page("/raise", "Raise"),
+    createRoute({ getParentRoute: () => appRoute, path: "/raise", component: RaiseForm }),
+    createRoute({ getParentRoute: () => appRoute, path: "/runs/$id", component: RunRoute }),
     page("/inbox", "Inbox"),
     page("/runs", "Runs"),
     page("/conversations", "Conversations"),

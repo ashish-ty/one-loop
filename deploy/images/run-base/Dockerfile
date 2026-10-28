@@ -14,9 +14,9 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates jq curl tini util-linux \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --uid 1001 --user-group --no-create-home --home-dir /opt/one-loop/runner-home runner \
- && mkdir -p /workspace /home/agent /opt/one-loop/runner-home /run/one-loop \
+ && mkdir -p /workspace /home/agent /opt/one-loop/runner-home /run/one-loop /var/lib/one-loop-runner \
  && chown node:node /workspace /home/agent \
- && chown runner:runner /opt/one-loop/runner-home
+ && chown runner:runner /opt/one-loop/runner-home /var/lib/one-loop-runner
 # Pinned Harnesses, reached only through the generic ACP Adapter. A bump is its own PR (spec: Testing).
 ARG CLAUDE_AGENT_ACP_VERSION=0.90.0
 ARG OPENCODE_VERSION=1.19.0

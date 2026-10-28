@@ -4,7 +4,7 @@ import type { Owner } from "@one-loop/protocol";
 import { gatewayUrl, type AppDeps } from "../context.js";
 import { getSettings } from "../instance/settings.js";
 import { workdirFor } from "../workspaces/builder.js";
-import { secretEnv, stepsScript } from "../workspaces/scripts.js";
+import { secretEnv, stepsCmd, stepsScript } from "../workspaces/scripts.js";
 import { splitLimits, startServices } from "../workspaces/services.js";
 import { leasePorts } from "./ports.js";
 
@@ -137,10 +137,10 @@ export async function checkoutRunBranch(deps: AppDeps, run: RunRow, repos: RunRe
   return { ok: true, logs };
 }
 
-/** Runs the Workspace's start steps in the Run container, with Setup secrets in tmpfs. */
+/** Runs the Workspace's start steps in the Run container, with Setup secrets as tmpfs files only. */
 export async function runStartSteps(deps: AppDeps, ws: typeof schema.workspaces.$inferSelect, containerId: string, workdir: string): Promise<{ ok: boolean; output: string }> {
   if (!ws.startSteps.length) return { ok: true, output: "" };
   const setup = await deps.secrets.revealAll("setup_secret", ws.id);
-  const res = await deps.launcher.exec({ id: containerId, cmd: ["bash", "-c", stepsScript("start", ws.startSteps, workdir, setup.map((s) => s.name))], env: secretEnv(setup), timeoutSec: 900 });
+  const res = await deps.launcher.exec({ id: containerId, cmd: stepsCmd(stepsScript("start", ws.startSteps, workdir, setup.map((s) => s.name), { secretsAsEnv: false })), env: secretEnv(setup), timeoutSec: 900 });
   return { ok: res.exitCode === 0, output: res.output };
 }

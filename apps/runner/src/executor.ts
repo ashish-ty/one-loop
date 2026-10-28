@@ -9,6 +9,8 @@ export interface ExecutorOptions {
   emit: Emit;
   spawn: Spawner;
   launch: Omit<LaunchContext, "model">;
+  /** Run secrets for the env of the Harness and the commands it spawns; the profile's own env wins. */
+  runEnv?: () => Record<string, string>;
   /** Builds an Adapter; tests swap in their own launch. */
   makeAdapter?: (harness: string, model: string | null, cwd: string) => Adapter;
 }
@@ -51,7 +53,7 @@ export class TurnExecutor {
         const profile = profileFor(harness);
         const launch = profile.launch({ ...this.opts.launch, model, mcpServers: [this.tools.descriptor] });
         if (process.env.ONE_LOOP_HARNESS_DEBUG) this.opts.emit("harness_launch", { harness, command: launch.command, args: launch.args, config: launch.env.OPENCODE_CONFIG_CONTENT ?? null });
-        return new AcpAdapter(profile, { ...launch, env: agentEnv(process.env, launch.env) }, this.opts.spawn, cwd);
+        return new AcpAdapter(profile, { ...launch, env: agentEnv(process.env, { ...this.opts.runEnv?.(), ...launch.env }) }, this.opts.spawn, cwd);
       })();
       this.adapters.set(key, a);
     }

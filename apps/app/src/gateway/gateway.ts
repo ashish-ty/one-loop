@@ -44,6 +44,8 @@ export class Gateway {
   constructor(
     private readonly tokens: TokenStore,
     private readonly sink: EventSink,
+    /** Env the owner's Harness commands get (a Run's Run secrets), handed over at hello and never stored. */
+    private readonly envFor: (owner: Owner) => Promise<Record<string, string>> = async () => ({}),
   ) {}
 
   onEvent(l: EventListener): void {
@@ -96,7 +98,7 @@ export class Gateway {
       conn = { owner, ws, rpc, protocolVersion: hello.protocolVersion };
       this.conns.set(key(owner), conn);
       for (const l of this.connectionListeners) l(owner, true);
-      return { lastSeq: await this.sink.lastSeq(owner) };
+      return { lastSeq: await this.sink.lastSeq(owner), env: await this.envFor(owner) };
     });
 
     rpc.onNotification("event", (p) => {

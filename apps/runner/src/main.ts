@@ -41,7 +41,7 @@ async function selftest(): Promise<void> {
 async function main(): Promise<void> {
   if (process.argv[2] === "selftest") return selftest();
   const boot = readBootstrap();
-  const client = new GatewayClient({ ...boot, runnerVersion: RUNNER_VERSION, stateFile: process.env.ONE_LOOP_RUNNER_STATE });
+  const client = new GatewayClient({ ...boot, runnerVersion: RUNNER_VERSION, stateFile: process.env.ONE_LOOP_RUNNER_STATE, visibleSecrets: [process.env.ONE_LOOP_PROXY_TOKEN ?? ""] });
   client.onFatal((reason) => {
     console.error(`gateway refused this runner: ${reason}`);
     process.exit(2);
@@ -49,6 +49,7 @@ async function main(): Promise<void> {
   const executor = new TurnExecutor({
     emit: (kind, payload) => void client.emit(kind, payload),
     spawn: spawnAgent,
+    runEnv: () => client.env,
     launch: {
       proxyUrl: process.env.ONE_LOOP_PROXY_URL ?? "",
       proxyToken: process.env.ONE_LOOP_PROXY_TOKEN ?? "",

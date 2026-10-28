@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import WebSocket from "ws";
-import { CLOSE, controlParams, GATEWAY_PROTOCOL_VERSION, RpcPeer, type ControlParams, type Owner, type RunnerEvent } from "@one-loop/protocol";
+import { redactDeep } from "@one-loop/domain";
+import { CLOSE, controlParams, GATEWAY_PROTOCOL_VERSION, helloResult, RpcPeer, type ControlParams, type Owner, type RunnerEvent } from "@one-loop/protocol";
 
 export interface GatewayClientOptions {
   url: string;
@@ -12,6 +13,8 @@ export interface GatewayClientOptions {
   stateFile?: string;
   minBackoffMs?: number;
   maxBackoffMs?: number;
+  /** Other values the agent can see (its proxy token), scrubbed from events with the Run secrets. */
+  visibleSecrets?: string[];
 }
 
 export type ControlHandler = (params: ControlParams) => Promise<unknown> | unknown;
@@ -36,6 +39,8 @@ export class GatewayClient {
   private readonly ackWaiters: Array<{ seq: number; resolve: () => void }> = [];
   private fatal: ((reason: string) => void) | null = null;
   lastCloseReason = "";
+  /** Run secrets from hello: env for Harness commands, held in memory only. */
+  private runEnv: Record<string, string> = {};
 
   constructor(private readonly opts: GatewayClientOptions) {
     this.backoff = opts.minBackoffMs ?? 250;
@@ -58,6 +63,10 @@ export class GatewayClient {
     return this.ready;
   }
 
+  get env(): Record<string, string> {
+    return { ...this.runEnv };
+  }
+
   get pending(): number {
     return this.outbox.length;
   }
@@ -68,7 +77,9 @@ export class GatewayClient {
   }
 
   emit(kind: string, payload: unknown): number {
-    const event: RunnerEvent = { seq: this.nextSeq++, kind, payload, at: new Date().toISOString() };
+    // Nothing the agent can see leaves the container unscrubbed; the app scrubs again on arrival.
+    const scrubbed = redactDeep(payload, [...Object.values(this.runEnv), ...(this.opts.visibleSecrets ?? [])]);
+    const event: RunnerEvent = { seq: this.nextSeq++, kind, payload: scrubbed, at: new Date().toISOString() };
     this.saveState();
     this.outbox.push(event);
     if (this.ready) this.rpc?.notify("event", event);
@@ -113,11 +124,14 @@ export class GatewayClient {
     ws.on("open", () => {
       void (async () => {
         try {
-          const { lastSeq } = await rpc.request<{ lastSeq: number }>("hello", {
-            protocolVersion: this.opts.protocolVersion ?? GATEWAY_PROTOCOL_VERSION,
-            runnerVersion: this.opts.runnerVersion,
-            owner: this.opts.owner,
-          });
+          const { lastSeq, env } = helloResult.parse(
+            await rpc.request("hello", {
+              protocolVersion: this.opts.protocolVersion ?? GATEWAY_PROTOCOL_VERSION,
+              runnerVersion: this.opts.runnerVersion,
+              owner: this.opts.owner,
+            }),
+          );
+          this.runEnv = env;
           this.backoff = this.opts.minBackoffMs ?? 250;
           // A fresh container (after a pause) continues the Run's numbering.
           if (lastSeq >= this.nextSeq) {

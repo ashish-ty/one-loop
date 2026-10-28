@@ -17,6 +17,7 @@ import type { TokenStore } from "./tokens.js";
 import type { SnapshotBuilder } from "./workspaces/builder.js";
 import type { MemberCredentials } from "./members/credentials.js";
 import type { RepoCredentials } from "./repositories/credentials.js";
+import type { RunSecrets } from "./runs/secrets.js";
 import type { SecretsStore } from "./secrets/store.js";
 
 /** Everything the API needs, built once in main.ts (or a test harness). */
@@ -34,6 +35,7 @@ export interface AppDeps {
   jobs: Jobs;
   snapshots: SnapshotBuilder;
   tokens: TokenStore;
+  runSecrets: RunSecrets;
   gateway: Gateway;
   proxyMetrics: ProxyMetrics;
   queue: RunQueue;

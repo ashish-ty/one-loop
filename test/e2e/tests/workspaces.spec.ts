@@ -26,3 +26,15 @@ test("a Builder makes a Workspace and its first Snapshot builds good", async ({ 
   await expect(page.locator("pre.log").first()).toContainText("[setup 1/1] echo built > built.txt");
   await expect(page.getByText("[check] all steps passed")).toBeVisible();
 });
+
+test("the Secrets panel warns that the agent can read Run secrets", async ({ page }) => {
+  test.setTimeout(180_000);
+  await loginAs(page, "github", "first-admin");
+  await page.goto("/workspaces");
+  await page.getByRole("link", { name: "site" }).first().click();
+  const warning = page.getByRole("note").filter({ hasText: "The agent can read a Run secret" });
+  await expect(warning).toHaveCount(0);
+  await page.getByLabel("Secret scope").selectOption("run");
+  await expect(warning).toBeVisible();
+  await expect(warning).toContainText("model provider");
+});

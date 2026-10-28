@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-export const SECRET_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/;
+/** Env-style names; ONE_LOOP_ is one-loop's own. */
+export const SECRET_NAME = /^(?!ONE_LOOP_)[A-Z_][A-Z0-9_]{0,63}$/;
 
 const serviceSchema = z.object({
   name: z.string().regex(/^[a-z][a-z0-9-]{0,30}$/, "lowercase letters, digits and dashes"),

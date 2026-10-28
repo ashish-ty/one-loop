@@ -2,7 +2,7 @@ import { and, desc, eq, isNull, ne, schema, sql } from "@one-loop/db";
 import type { GitCredential, RepoRef } from "@one-loop/git-providers";
 import type { AppDeps } from "../context.js";
 import { redact } from "../redact.js";
-import { secretEnv, stepsScript } from "./scripts.js";
+import { secretEnv, stepsCmd, stepsScript } from "./scripts.js";
 import { splitLimits, startServices } from "./services.js";
 
 type SnapshotRow = typeof schema.snapshots.$inferSelect;
@@ -165,12 +165,12 @@ export class SnapshotBuilder {
         })
       ).id;
       if (ws.startSteps.length) {
-        const start = await launcher.exec({ id: proveId, cmd: ["bash", "-c", stepsScript("start", ws.startSteps, workdir, setupSecrets.map((s) => s.name))], env: secretEnv(setupSecrets), timeoutSec: START_TIMEOUT_SEC });
+        const start = await launcher.exec({ id: proveId, cmd: stepsCmd(stepsScript("start", ws.startSteps, workdir, setupSecrets.map((s) => s.name), { secretsAsEnv: false })), env: secretEnv(setupSecrets), timeoutSec: START_TIMEOUT_SEC });
         await proveLog(start.output);
         if (start.exitCode !== 0) throw new StationFailed("start");
       }
       if (ws.checkCommand) {
-        const check = await launcher.exec({ id: proveId, cmd: ["bash", "-c", stepsScript("check", [ws.checkCommand], workdir, runSecrets.map((s) => s.name))], env: secretEnv(runSecrets), timeoutSec: CHECK_TIMEOUT_SEC });
+        const check = await launcher.exec({ id: proveId, cmd: stepsCmd(stepsScript("check", [ws.checkCommand], workdir, runSecrets.map((s) => s.name))), env: secretEnv(runSecrets), timeoutSec: CHECK_TIMEOUT_SEC });
         await proveLog(check.output);
         if (check.exitCode !== 0) throw new StationFailed("check");
       }

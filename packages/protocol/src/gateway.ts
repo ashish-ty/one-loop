@@ -14,7 +14,9 @@ export const helloParams = z.object({
   owner: ownerSchema,
 });
 export type HelloParams = z.infer<typeof helloParams>;
-export const helloResult = z.object({ lastSeq: z.number().int().min(0) });
+/** Run secrets come back in env: the runner keeps them in memory for Harness commands, and scrubs them from events. */
+export const helloResult = z.object({ lastSeq: z.number().int().min(0), env: z.record(z.string()).default({}) });
+export type HelloResult = z.infer<typeof helloResult>;
 
 /** One event from the runner. Seq starts at 1 and has no gaps; the gateway stores each seq once. */
 export const runnerEvent = z.object({

@@ -13,6 +13,7 @@ import { SecretsStore } from "./secrets/store.js";
 import { SnapshotBuilder } from "./workspaces/builder.js";
 import { Gateway } from "./gateway/gateway.js";
 import { DbEventSink } from "./gateway/sink.js";
+import { RunSecrets } from "./runs/secrets.js";
 import { TokenStore } from "./tokens.js";
 import { ProxyMetrics } from "./proxy/proxy.js";
 import { registerApprovals } from "./runs/approvals.js";
@@ -28,6 +29,7 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
   const db = createDb(pool);
   const secrets = new SecretsStore(db, cipher);
   const tokens = new TokenStore(db);
+  const runSecrets = new RunSecrets(db, secrets);
   const deps = {
     config,
     pool,
@@ -41,7 +43,12 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
     launcher: new LauncherClient(config.launcherSocket),
     jobs: new Jobs(config.databaseUrl),
     tokens,
-    gateway: new Gateway(tokens, new DbEventSink(db, config.dataDir)),
+    runSecrets,
+    gateway: new Gateway(
+      tokens,
+      new DbEventSink(db, config.dataDir, async (owner) => (owner.kind === "run" ? runSecrets.values(owner.id) : [])),
+      (owner) => runSecrets.env(owner),
+    ),
     runEvents: new RunEventHub(pool),
     inbox: new InboxService(db),
     proxyMetrics: new ProxyMetrics(),

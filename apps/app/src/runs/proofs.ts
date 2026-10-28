@@ -1,6 +1,6 @@
 import type { Proof, Step } from "@one-loop/domain";
 import type { LauncherClient } from "@one-loop/protocol";
-import { stepsScript } from "../workspaces/scripts.js";
+import { stepsCmd, stepsScript } from "../workspaces/scripts.js";
 
 export interface ProofOutcome {
   kind: "command" | "schema" | "approval" | "judge";
@@ -41,7 +41,7 @@ export async function runDeterministicProofs(step: Step, ctx: ProofContext): Pro
         results.push({ kind: "command", ok: false, output: "", reasons: ["The step uses the Check command, and the Workspace has none."] });
         break;
       }
-      const res = await ctx.launcher.exec({ id: ctx.containerId, cmd: ["bash", "-c", stepsScript("proof", [command], ctx.workdir, ctx.runSecretNames)], env: ctx.runSecretEnv, timeoutSec: COMMAND_TIMEOUT_SEC });
+      const res = await ctx.launcher.exec({ id: ctx.containerId, cmd: stepsCmd(stepsScript("proof", [command], ctx.workdir, ctx.runSecretNames)), env: ctx.runSecretEnv, timeoutSec: COMMAND_TIMEOUT_SEC });
       const ok = res.exitCode === 0;
       results.push({ kind: "command", ok, output: res.output, reasons: ok ? [] : [res.timedOut ? `\`${command}\` timed out` : `\`${command}\` exited ${res.exitCode}`] });
       if (!ok) break;

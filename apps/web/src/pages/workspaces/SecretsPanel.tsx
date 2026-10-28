@@ -51,7 +51,7 @@ export function SecretsPanel({ workspaceId }: { workspaceId: string }) {
     <fieldset className="station">
       <legend>Secrets</legend>
       <p className="small muted">
-        <b>Setup secrets</b> reach only setup steps, start steps and Services, as files in /run/one-loop/secrets (and env), and never the Snapshot. <b>Run secrets</b> also reach commands the agent runs, so the agent can read them and they may reach the model provider.
+        <b>Setup secrets</b> reach only setup steps (as files in /run/one-loop/secrets and env), start steps (as those files only) and Services, and never the Snapshot or the agent. <b>Run secrets</b> are env for the agent and every command it runs, and for Proofs. one-loop scrubs them from what it stores, but not from what the agent sends its model.
       </p>
       <table>
         <tbody>
@@ -77,6 +77,11 @@ export function SecretsPanel({ workspaceId }: { workspaceId: string }) {
         </button>
         {error && <span className="c-warn small">{error}</span>}
       </form>
+      {scope === "run" && (
+        <p className="c-warn small" role="note">
+          The agent can read a Run secret, and it may reach the model provider. Use a narrow, low-value credential.
+        </p>
+      )}
     </fieldset>
   );
 }

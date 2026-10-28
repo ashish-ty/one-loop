@@ -7,7 +7,7 @@ import type { AppDeps } from "../context.js";
 import { InboxError, type InboxRow, type NeedsYouKind } from "../inbox/service.js";
 import { getSettings } from "../instance/settings.js";
 import { QUEUES } from "../jobs.js";
-import { redact } from "../redact.js";
+import { redact, redactDeep } from "../redact.js";
 import { workdirFor } from "../workspaces/builder.js";
 import { secretEnv } from "../workspaces/scripts.js";
 import { checkoutRunBranch, runNames, runOwner, runRepos, runStartSteps, ServicesUnhealthyError, startRunContainer, type StartedContainer } from "./container.js";
@@ -102,8 +102,10 @@ export class RunEngine {
     return { run, def, steps: flattenSteps(def), ws: ws!, brief: brief! };
   }
 
+  /** Writes one of one-loop's own events, scrubbed of every secret the Run's Workspace has. */
   async log(runId: string, kind: string, payload: unknown): Promise<void> {
-    await this.deps.db.transaction((tx) => appendRunEvent(tx, runId, kind, payload).then(() => undefined));
+    const scrubbed = redactDeep(payload, await this.deps.runSecrets.values(runId));
+    await this.deps.db.transaction((tx) => appendRunEvent(tx, runId, kind, scrubbed).then(() => undefined));
   }
 
   async scrub(workspaceId: string, text: string): Promise<string> {
@@ -405,13 +407,14 @@ export class RunEngine {
   /** Removes the Run's containers and network, keeping their logs on the data volume and the volumes for retention. */
   async teardown(runId: string): Promise<void> {
     const containers = await this.deps.launcher.list(runOwner(runId)).catch(() => []);
+    const secrets = containers.length ? await this.deps.runSecrets.values(runId) : [];
     for (const c of containers) {
       const removed = await this.deps.launcher.remove(c.id).catch(() => null);
       if (!removed) continue;
       const dir = join(this.deps.config.dataDir, "runs", runId);
       try {
         mkdirSync(dir, { recursive: true });
-        writeFileSync(join(dir, `${c.role}-${c.id.slice(0, 12)}.log`), removed.logs);
+        writeFileSync(join(dir, `${c.role}-${c.id.slice(0, 12)}.log`), redact(removed.logs, secrets));
       } catch {
         // the data volume is best effort for container logs
       }

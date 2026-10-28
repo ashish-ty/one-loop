@@ -7,6 +7,7 @@ import { useZod } from "./http.js";
 import { harnessRoutes } from "./harness/routes.js";
 import { memberRoutes } from "./members/routes.js";
 import { repositoryRoutes, subscribeRepositoryEvents } from "./repositories/routes.js";
+import { capacityRoutes } from "./instance/capacity-routes.js";
 import { loopRoutes } from "./loops/routes.js";
 import { proxyRoutes } from "./proxy/proxy.js";
 import { workspaceRoutes } from "./workspaces/routes.js";
@@ -32,7 +33,7 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     const api = deps.api;
     subscribeRepositoryEvents(api);
     await app.register(async (scope) => proxyRoutes(scope, api));
-    for (const routes of [authRoutes, memberRoutes, harnessRoutes, repositoryRoutes, workspaceRoutes, loopRoutes]) {
+    for (const routes of [authRoutes, memberRoutes, harnessRoutes, repositoryRoutes, workspaceRoutes, loopRoutes, capacityRoutes]) {
       await app.register(async (scope) => routes(scope, api));
     }
   }

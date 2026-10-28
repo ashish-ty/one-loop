@@ -8,6 +8,7 @@ import type { DomainEvents } from "./events.js";
 import type { Gateway } from "./gateway/gateway.js";
 import type { Jobs } from "./jobs.js";
 import type { ProxyMetrics } from "./proxy/proxy.js";
+import type { RunQueue } from "./runs/queue.js";
 import type { TokenStore } from "./tokens.js";
 import type { SnapshotBuilder } from "./workspaces/builder.js";
 import type { MemberCredentials } from "./members/credentials.js";
@@ -31,6 +32,7 @@ export interface AppDeps {
   tokens: TokenStore;
   gateway: Gateway;
   proxyMetrics: ProxyMetrics;
+  queue: RunQueue;
 }
 
 export function publicUrl(config: InstallConfig): string {

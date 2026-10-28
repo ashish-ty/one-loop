@@ -1,7 +1,6 @@
 import { and, desc, eq, isNull, ne, schema, sql } from "@one-loop/db";
 import type { GitCredential, RepoRef } from "@one-loop/git-providers";
 import type { AppDeps } from "../context.js";
-import { QUEUES } from "../jobs.js";
 import { redact } from "../redact.js";
 import { secretEnv, stepsScript } from "./scripts.js";
 
@@ -48,7 +47,8 @@ export class SnapshotBuilder {
       trigger,
       imageTag: `one-loop-snapshot/${workspaceId}:${id}`,
     });
-    await this.deps.jobs.send(QUEUES.snapshotBuild, { snapshotId: id });
+    // Builds go through admission one at a time, behind Runs; the Run queue sends the job.
+    this.deps.queue?.kick();
     return id;
   }
 
@@ -184,6 +184,7 @@ export class SnapshotBuilder {
       await launcher.removeNetwork(network).catch(() => undefined);
       await launcher.removeNetwork(proveNet).catch(() => undefined);
       await this.prune(snap.workspaceId).catch((e: unknown) => console.error("snapshot prune failed", e));
+      await this.deps.queue?.release("build", snapshotId).catch(() => undefined);
     }
   }
 

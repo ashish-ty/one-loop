@@ -16,4 +16,12 @@ export const instanceSettings = pgTable("instance_settings", {
   /** Allocatable capacity for Runs; null means the host minus headroom for one-loop. */
   runCpus: doublePrecision("run_cpus"),
   runMemoryMb: integer("run_memory_mb"),
+  grillingCpus: doublePrecision("grilling_cpus").notNull().default(2),
+  grillingMemoryMb: integer("grilling_memory_mb").notNull().default(4096),
+  maxConcurrentRuns: integer("max_concurrent_runs"),
+  backfillWaitMinutes: integer("backfill_wait_minutes").notNull().default(10),
+  gvisor: boolean("gvisor").notNull().default(false),
+  /** Admin default for maxRunningTime when a Loop sets none, in minutes. */
+  defaultMaxRunningMinutes: integer("default_max_running_minutes").notNull().default(240),
+  inboxExpiryDays: integer("inbox_expiry_days").notNull().default(7),
 });

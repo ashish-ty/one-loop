@@ -69,4 +69,6 @@ export const snapshots = pgTable("snapshots", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
   prunedAt: timestamp("pruned_at", { withTimezone: true }),
+  /** Set when the Run queue admits the build; builds go one at a time, behind Runs. */
+  admittedAt: timestamp("admitted_at", { withTimezone: true }),
 });

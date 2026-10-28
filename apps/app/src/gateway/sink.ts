@@ -1,5 +1,6 @@
 import { eq, schema, sql, type Db } from "@one-loop/db";
 import type { Owner, RunnerEvent } from "@one-loop/protocol";
+import { lockRunEvents } from "../runs/events.js";
 
 export type StoreResult = "stored" | "duplicate" | "gap";
 
@@ -36,9 +37,11 @@ export class DbEventSink implements EventSink {
       if (event.seq <= last) return "duplicate";
       if (event.seq !== last + 1) return "gap";
       if (owner.kind === "run") {
+        await lockRunEvents(tx, owner.id);
         await tx.execute(sql`
           insert into run_events (run_id, seq, source, kind, payload, at)
           values (${owner.id}, coalesce((select max(seq) from run_events where run_id = ${owner.id}), 0) + 1, 'runner', ${event.kind}, ${JSON.stringify(event.payload ?? null)}::jsonb, ${event.at})`);
+        await tx.execute(sql`select pg_notify('run_events', ${`${owner.id}:${event.seq}`})`);
       }
       await tx
         .update(schema.runnerCursors)

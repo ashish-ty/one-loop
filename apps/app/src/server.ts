@@ -43,7 +43,12 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     }
   }
 
-  if (deps.api) deps.api.gateway.attach(app.server);
+  if (deps.api) {
+    const { gateway } = deps.api;
+    gateway.attach(app.server);
+    // Runner sockets never go idle, so the server can't close until they're dropped.
+    app.addHook("preClose", async () => gateway.shutdown());
+  }
 
   await app.register(fastifyStatic, { root: deps.webRoot, wildcard: false });
 

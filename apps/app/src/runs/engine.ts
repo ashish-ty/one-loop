@@ -410,8 +410,8 @@ export class RunEngine {
       await tx.update(schema.runs).set({ state, reason, errorMessage: message, endedAt: now, runningSince: null, runningMs, resume: null }).where(eq(schema.runs.id, run.id));
       await appendRunEvent(tx, run.id, "state", { state, reason, message });
       await this.deps.queue.release("run", run.id, tx);
-      // Nothing is performed for a Run that has ended.
-      await tx.update(schema.proposals).set({ state: "dropped", decidedAt: now }).where(and(eq(schema.proposals.runId, run.id), inArray(schema.proposals.state, ["recorded", "approved"])));
+      // Nothing is performed for a cancelled Run.
+      if (state === "cancelled") await tx.update(schema.proposals).set({ state: "dropped", decidedAt: now }).where(and(eq(schema.proposals.runId, run.id), inArray(schema.proposals.state, ["recorded", "approved"])));
       await tx
         .update(schema.inboxItems)
         .set({ state: "cancelled", resolvedAt: now })

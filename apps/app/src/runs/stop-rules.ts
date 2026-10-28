@@ -134,7 +134,9 @@ export function registerStopRules(deps: AppDeps, engine: RunEngine): void {
   engine.eventListeners.push(async (runId: string, event: RunnerEvent) => {
     const p = (event.payload ?? {}) as { turnId?: string; sessionId?: string; update?: { cost?: { amount: number } } };
     if (event.kind === "turn_started" && p.turnId && p.sessionId) {
-      await deps.db.update(schema.passes).set({ sessionId: p.sessionId }).where(eq(schema.passes.id, p.turnId.split(".")[0]!));
+      // Turn ids are "<pass id>.<n>"; anything else isn't a Run's turn.
+      const passId = p.turnId.split(".")[0]!;
+      if (/^[0-9a-f-]{36}$/i.test(passId)) await deps.db.update(schema.passes).set({ sessionId: p.sessionId }).where(eq(schema.passes.id, passId));
       return;
     }
     const amount = p.update?.cost?.amount;

@@ -3,6 +3,7 @@ import type { Owner } from "@one-loop/protocol";
 import type { SecretsStore } from "../secrets/store.js";
 
 const CACHE_MS = 10_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * A Run's view of its Workspace's secrets. Run secrets go to the runner as env for
@@ -17,6 +18,7 @@ export class RunSecrets {
   ) {}
 
   private async workspaceOf(runId: string): Promise<string | null> {
+    if (!UUID.test(runId)) return null;
     const [run] = await this.db.select({ workspaceId: schema.runs.workspaceId }).from(schema.runs).where(eq(schema.runs.id, runId));
     return run?.workspaceId ?? null;
   }

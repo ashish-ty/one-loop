@@ -27,7 +27,7 @@ export class TurnExecutor {
   private readonly adapters = new Map<string, Adapter>();
   private readonly sessions = new Map<string, { adapter: Adapter; id: string }>();
   readonly tools = new OneLoopTools();
-  private current: { spec: TurnSpecParsed; sessionId: string | null; adapter: Adapter | null } | null = null;
+  private current: { spec: TurnSpecParsed; sessionId: string | null; adapter: Adapter | null; cancelled?: boolean } | null = null;
   private running: Promise<void> | null = null;
 
   constructor(private readonly opts: ExecutorOptions) {}
@@ -73,8 +73,10 @@ export class TurnExecutor {
 
   async cancel(): Promise<{ cancelled: boolean }> {
     const c = this.current;
-    if (!c?.adapter || !c.sessionId) return { cancelled: false };
-    await c.adapter.cancel(c.sessionId);
+    if (!c) return { cancelled: false };
+    c.cancelled = true;
+    // Before its session exists the turn hasn't been prompted; play() ends it as cancelled.
+    if (c.adapter && c.sessionId) await c.adapter.cancel(c.sessionId);
     return { cancelled: true };
   }
 
@@ -100,6 +102,11 @@ export class TurnExecutor {
       this.current!.sessionId = sessionId;
       result.sessionId = sessionId;
       emit("turn_started", { turnId: spec.turnId, sessionKey: spec.sessionKey, sessionId });
+      if (this.current!.cancelled) {
+        result.stopReason = "cancelled";
+        emit("turn_ended", result);
+        return;
+      }
 
       this.tools.beginTurn({ outputFields: spec.outputFields, gated: spec.gated as GatedAction[], askMember: spec.askMember });
       // Harnesses that take one-loop's tools from config (opencode) cache the list; wait until they've re-read it.

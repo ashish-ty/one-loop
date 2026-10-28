@@ -84,6 +84,14 @@ describe("TurnExecutor", () => {
     expect(await ex.cancel()).toEqual({ cancelled: false });
   });
 
+  it("ends a turn cancelled before its session started, instead of letting it run", async () => {
+    const { ex, ended } = await make();
+    ex.prompt(turn({ turnId: "early", sessionKey: "step:early", text: script([{ hang: true }]) }));
+    expect(await ex.cancel()).toEqual({ cancelled: true });
+    await ex.idle();
+    expect(ended()[0]).toMatchObject({ turnId: "early", stopReason: "cancelled" });
+  });
+
   it("resumes a session id it doesn't hold yet, as after a pause", async () => {
     const first = await make();
     first.ex.prompt(turn({ sessionKey: "step:c", text: script([{ say: "before pause" }]) }));

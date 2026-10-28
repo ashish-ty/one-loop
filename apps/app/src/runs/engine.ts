@@ -12,6 +12,7 @@ import { workdirFor } from "../workspaces/builder.js";
 import { secretEnv } from "../workspaces/scripts.js";
 import { checkoutRunBranch, runNames, runOwner, runRepos, runStartSteps, ServicesUnhealthyError, startRunContainer, type StartedContainer } from "./container.js";
 import { appendRunEvent, type Tx } from "./events.js";
+import { IssueError, snapshotIssues } from "./issues.js";
 import { releasePorts } from "./ports.js";
 import { buildPrompt } from "./prompt.js";
 import { feedbackFrom, runDeterministicProofs, type ProofOutcome } from "./proofs.js";
@@ -123,6 +124,15 @@ export class RunEngine {
       const { run, ws } = ctx;
       const [snap] = await this.deps.db.select().from(schema.snapshots).where(eq(schema.snapshots.id, run.snapshotId!));
       if (!snap) return this.end(run, "failed", "setup", "The Run's Snapshot is gone.");
+      if (!run.startedAt) {
+        try {
+          const issues = await snapshotIssues(this.deps, run, ctx.def);
+          if (Object.keys(issues).length) await this.log(run.id, "issues_fetched", { issues: Object.values(issues).map((i) => ({ url: i.url, title: i.title, comments: i.comments.length })) });
+        } catch (error) {
+          if (!(error instanceof IssueError)) throw error;
+          return this.end(run, "failed", "setup", error.message);
+        }
+      }
       const repos = await runRepos(this.deps, ws.id);
       let started: StartedContainer;
       try {
@@ -202,7 +212,7 @@ export class RunEngine {
       await appendRunEvent(tx, run.id, "step_started", { stepId: step.id, pass: n + 1, passId: rows[0]!.id });
       return rows;
     });
-    const text = buildPrompt(step, { requestText: ctx.brief.requestText, decisions: ctx.brief.decisions, inputs: run.inputs, outputs: run.outputs, feedback, setupSummary: (run.outputs.__setup_repair as { summary?: string } | undefined)?.summary ?? null });
+    const text = buildPrompt(step, { requestText: ctx.brief.requestText, decisions: ctx.brief.decisions, inputs: run.inputs, outputs: run.outputs, issues: run.issues, feedback, setupSummary: (run.outputs.__setup_repair as { summary?: string } | undefined)?.summary ?? null });
     await this.runTurn(ctx, pass!, text, await this.sessionFor(run.id, repeatKey));
   }
 

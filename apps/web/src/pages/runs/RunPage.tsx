@@ -5,6 +5,7 @@ import { api } from "../../api.js";
 import { ActivityLog } from "./ActivityLog.js";
 import { useMe } from "../../router.js";
 import { CancelButton } from "./CancelButton.js";
+import { RetryButton, RunLinks, type RunLinksData } from "./RunLinks.js";
 import { SteeringBox, type Note } from "./SteeringBox.js";
 import { groupActivity } from "./activity.js";
 import { ItemCard, type InboxItem } from "../inbox/ItemCard.js";
@@ -42,6 +43,7 @@ interface RunPageData {
   meters: { costUsd: number; budgetUsd: number; runningMs: number; runningLimitMs: number; failedProofs: number; maxFailedProofs: number | null; maxPasses: number | null } | null;
   notes: Note[];
   previews: Array<{ name: string; url: string }>;
+  links: RunLinksData;
   proposals: Array<{ id: string; action: string; state: string; summary: string; result: Record<string, unknown> | null }>;
   brief: { requestText: string; decisions: string[]; inputs: Record<string, unknown> };
   definition: { steps: StepDef[]; stopRules?: { maxCostUsd?: number } };
@@ -131,7 +133,10 @@ export function RunPage({ id }: { id: string }) {
           · {run.workspaceName} · {run.ownerName} · <span className="mono">{run.branch}</span>
         </div>
         {run.errorMessage && <p className="c-warn">{run.errorMessage}</p>}
+        <RunLinks links={page.data.links} />
         {!["done", "failed", "cancelled"].includes(run.state) && (run.isOwner || me.data?.member.role === "admin") && <CancelButton runId={run.id} />}
+        {/* The Owner retries a Failed Run; anyone may retry a Cancelled one. */}
+        {(run.state === "cancelled" || (run.state === "failed" && run.isOwner)) && <RetryButton runId={run.id} />}
       </header>
       <div className="run-cols">
         <StepTree data={page.data} counts={counts} pinned={pinned} onPin={setPinned} />

@@ -1,8 +1,10 @@
-import { and, eq, inArray, schema } from "@one-loop/db";
+import { and, eq, inArray, schema, sql } from "@one-loop/db";
 import { GitProviderError } from "@one-loop/git-providers";
 import { publicUrl, type AppDeps } from "../context.js";
 import { redact } from "../redact.js";
 import { repoRef, runCredential, runNames, runRepos, type RunRepo } from "./container.js";
+import { ownerAuth, providerForIssue, runIssueUrl } from "./issues.js";
+import { raiseRun, RaiseError } from "./raise.js";
 import type { PassRow, RunCtx, RunEngine } from "./engine.js";
 
 type ProposalRow = typeof schema.proposals.$inferSelect;
@@ -10,7 +12,7 @@ type RunRow = typeof schema.runs.$inferSelect;
 type MemberRow = typeof schema.members.$inferSelect;
 
 /** The order one-loop performs a step's approved Proposals in: the branch is pushed before a PR/MR names it. */
-const ORDER = ["push", "open_change_request"] as const;
+const ORDER = ["push", "open_change_request", "post_reply", "hand_off"] as const;
 type Performed = (typeof ORDER)[number];
 
 class GatedActionError extends Error {
@@ -39,7 +41,7 @@ export function registerGatedActions(deps: AppDeps, engine: RunEngine): void {
     const repos = await runRepos(deps, ctx.ws.id);
     for (const p of approved) {
       try {
-        const result = p.action === "push" ? await push(ctx.run, owner!, repos, p.args) : await openChangeRequest(ctx.run, owner!, repos, p.args);
+        const result = await perform(ctx, p, owner!, repos);
         await deps.db.update(schema.proposals).set({ state: "performed", result }).where(eq(schema.proposals.id, p.id));
         await engine.log(ctx.run.id, "proposal_performed", { proposalId: p.id, action: p.action, result });
       } catch (error) {
@@ -49,6 +51,69 @@ export function registerGatedActions(deps: AppDeps, engine: RunEngine): void {
     }
     return "continue";
   });
+
+  function perform(ctx: RunCtx, p: ProposalRow, owner: MemberRow, repos: RunRepo[]): Promise<Record<string, unknown>> {
+    switch (p.action as Performed) {
+      case "push":
+        return push(ctx.run, owner, repos, p.args);
+      case "open_change_request":
+        return openChangeRequest(ctx.run, owner, repos, p.args);
+      case "post_reply":
+        return postReply(ctx, owner, p.args);
+      case "hand_off":
+        return handOff(ctx, owner, p);
+    }
+  }
+
+  /** A comment on the Run's issue: by the App on GitHub (crediting the Owner), as the Owner on GitLab. */
+  async function postReply(ctx: RunCtx, owner: MemberRow, args: Record<string, unknown>) {
+    const url = runIssueUrl(ctx.def, ctx.run.inputs);
+    if (!url) throw new GatedActionError("The Run has no issue to reply on.");
+    const found = providerForIssue(deps, url);
+    if (!found) throw new GatedActionError(`${url} isn't on a git host this Instance is connected to.`);
+    const runUrl = `${publicUrl(deps.config)}/runs/${ctx.run.id}`;
+    const credit = found.host === "gitlab" ? `From one-loop Run ${runUrl}` : `Posted by one-loop for ${owner.displayName} (@${owner.username}): ${runUrl}`;
+    const posted = await found.provider.postIssueComment({ issueUrl: url, body: `${String(args.body ?? "")}\n\n---\n${credit}`, owner: await ownerAuth(deps, found.host, ctx.run.ownerId) });
+    return { issueUrl: url, commentUrl: posted.url };
+  }
+
+  /** `inputs.x` or `outputs.step.field` of this Run. */
+  function resolve(ctx: RunCtx, ref: string): unknown {
+    let v: unknown = { inputs: ctx.run.inputs, outputs: ctx.run.outputs };
+    for (const k of ref.split(".")) v = v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined;
+    return v;
+  }
+
+  /** Raises a linked Run of the target Loop for the same Owner, with its own container. */
+  async function handOff(ctx: RunCtx, owner: MemberRow, p: ProposalRow) {
+    // The step's declaration, as recorded with the Proposal.
+    const decl = p.declaration as { loop?: string; mapping?: Record<string, string>; continueOnBranch?: boolean };
+    if (!decl.loop) throw new GatedActionError("The Proposal names no Loop to hand off to.");
+    const candidates = await deps.db
+      .select()
+      .from(schema.loops)
+      .where(sql`lower(${schema.loops.name}) = lower(${decl.loop})`);
+    const target = candidates.find((l) => l.home !== "personal" || l.ownerId === owner.id);
+    if (!target) throw new GatedActionError(`There's no Loop called "${decl.loop}" for ${owner.displayName} to run.`);
+    const inputs = Object.fromEntries(Object.entries(decl.mapping ?? {}).map(([name, ref]) => [name, resolve(ctx, ref)]).filter(([, v]) => v !== undefined));
+    const note = typeof p.args.note === "string" && p.args.note ? p.args.note : null;
+    const requestText = typeof inputs.request === "string" && inputs.request ? inputs.request : `${ctx.brief.requestText}${note ? `\n\nHanded off: ${note}` : ""}`;
+    try {
+      const raised = await raiseRun(deps, owner, {
+        loopId: target.id,
+        workspaceId: ctx.run.workspaceId,
+        requestText,
+        inputs,
+        handedOffFrom: ctx.run.id,
+        baseBranch: ctx.run.baseBranch,
+        branch: decl.continueOnBranch ? ctx.run.branch : null,
+      });
+      return { runId: raised.runId, loop: target.name };
+    } catch (error) {
+      if (error instanceof RaiseError) throw new GatedActionError(`The hand-off to ${target.name} couldn't be raised: ${error.message}`);
+      throw error;
+    }
+  }
 
   function identity(owner: MemberRow) {
     return { authorName: owner.displayName, authorEmail: owner.noreplyEmail, committerName: "one-loop", committerEmail: `one-loop@${deps.config.appDomain}` };

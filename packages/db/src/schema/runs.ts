@@ -81,6 +81,8 @@ export const runs = pgTable(
     errorMessage: text("error_message"),
     /** What to do when a paused Run is admitted again: continue a Pass with an answer, act on approvals, and so on. */
     resume: jsonb("resume").$type<Record<string, unknown>>(),
+    /** issue_url inputs as fetched at the Run's first start; the Harness never fetches them. */
+    issues: jsonb("issues").$type<Record<string, { url: string; title: string; body: string; comments: Array<{ author: string; body: string; createdAt: string }> }>>().notNull().default({}),
     retryOf: uuid("retry_of"),
     handedOffFrom: uuid("handed_off_from"),
     conversationId: uuid("conversation_id"),

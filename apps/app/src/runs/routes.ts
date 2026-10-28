@@ -10,6 +10,7 @@ import { costLimit, runningTimeLimitMs } from "./stop-rules.js";
 import { readFullPayload } from "./live.js";
 import { previewUrl } from "./ports.js";
 import { RaiseError, raiseRun } from "./raise.js";
+import { retryRun, runLinks } from "./retry.js";
 import { RunControlError } from "./control.js";
 import { SteeringError } from "./steering.js";
 
@@ -99,6 +100,7 @@ export async function runRoutes(app: FastifyInstance, deps: AppDeps): Promise<vo
       run: { ...runSummary(row.run, row.loopName, row.workspaceName, row.ownerName), outputs: row.run.outputs, inputs: row.run.inputs, errorMessage: row.run.errorMessage, isOwner, runningMs: row.run.runningMs, runningSince: row.run.runningSince },
       // The open Inbox item is the Owner's alone to see and answer.
       meters,
+      links: await runLinks(deps, row.run),
       previews:
         row.run.state === "running"
           ? (await db.select().from(schema.portLeases).where(and(eq(schema.portLeases.ownerKind, "run"), eq(schema.portLeases.ownerId, row.run.id)))).map((l) => ({ name: l.name, url: previewUrl(deps, row.run.shortId, l.name) }))
@@ -129,6 +131,16 @@ export async function runRoutes(app: FastifyInstance, deps: AppDeps): Promise<vo
       return reply.code(204).send();
     } catch (error) {
       if (error instanceof RunControlError) return fail(reply, error.status, error.code, error.message);
+      throw error;
+    }
+  });
+
+  r.post("/api/runs/:id/retry", { config: { access: "run.raise" }, schema: { params: idParams, body: z.object({ version: z.enum(["pinned", "latest"]).default("pinned") }) } }, async (req, reply) => {
+    try {
+      const res = await retryRun(deps, member(req), req.params.id, req.body.version);
+      return reply.code(201).send({ id: res.runId, state: res.state });
+    } catch (error) {
+      if (error instanceof RaiseError) return fail(reply, error.status, error.code, error.message);
       throw error;
     }
   });

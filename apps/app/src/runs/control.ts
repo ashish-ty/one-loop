@@ -134,9 +134,10 @@ export function registerRunControl(deps: AppDeps, engine: RunEngine) {
       if (!now || !(LIVE as readonly string[]).includes(now.state)) return;
       await engine.end(now, "cancelled", reason, message);
     };
-    // Starting holds the Run's chain for minutes; its own checks see the Cancel and clean up.
-    if (run.state === "starting") await finish();
-    else await engine.serial(runId, finish);
+    // A start holds the Run's chain for minutes, and a Queued Run may be admitted meanwhile:
+    // the start's own checks see the Cancel and clean up. Only live turns and answers share the chain.
+    if (run.state === "running" || run.state === "paused") await engine.serial(runId, finish);
+    else await finish();
     if (by) await audit(deps.db, { actorId: by.memberId, action: "run.cancelled", recordType: "run", recordId: runId, details: { from: run.state } });
   }
 

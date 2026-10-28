@@ -56,7 +56,7 @@ export async function raiseRun(deps: AppDeps, owner: { id: string; role: "contri
 
   const cap = await allocatableCapacity(deps);
   if (ws.cpus > cap.cpus || ws.memoryMb > cap.memoryMb) throw new RaiseError("too_big", `${ws.name} needs more CPU or memory than this Instance allocates for Runs.`);
-  if (loop.home === "starter" && !ws.checkCommand && def.steps.some((s) => JSON.stringify(s).includes("@check"))) {
+  if (def.requiresCheckCommand && !ws.checkCommand) {
     throw new RaiseError("needs_check_command", `${loop.name} needs a Check command, and ${ws.name} has none.`);
   }
   const inputs: Record<string, unknown> = { request: input.requestText, ...(input.inputs ?? {}) };

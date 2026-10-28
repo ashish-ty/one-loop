@@ -27,7 +27,8 @@
     "fastify-plugin": "^5.0.1",
     "@one-loop/protocol": "workspace:*",
     "pg-boss": "^10.1.5",
-    "ws": "^8.18.0"
+    "ws": "^8.18.0",
+    "@one-loop/starter-loops": "workspace:*"
   },
   "devDependencies": {
     "@one-loop/test-support": "workspace:*",

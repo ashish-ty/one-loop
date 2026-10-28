@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exportLoopYaml, importLoopYaml, loopDefinitionSchema, validateLoop, type LoopDefinition, type LoopResolver } from "../src/loop.js";
+import { exportLoopYaml, importLoopYaml, loopDefinitionSchema, readLoopYaml, validateLoop, type LoopDefinition, type LoopResolver } from "../src/loop.js";
 
 const develop: LoopDefinition = loopDefinitionSchema.parse({
   name: "Develop",
@@ -139,5 +139,20 @@ describe("YAML", () => {
     expect(importLoopYaml("name: X\nsteps: []\n", resolver)).toEqual({ ok: false, errors: [expect.stringMatching(/oneLoop: 1/)] });
     const bad = importLoopYaml("oneLoop: 1\nname: X\ngrilling: sometimes\nsteps: []\n", resolver);
     expect(bad.ok).toBe(false);
+  });
+});
+
+describe("Starter Loop fields", () => {
+  it("lets a step's web access follow one of the Loop's inputs, and only those", () => {
+    const base = { name: "W", inputs: [{ name: "web_access", type: "choice", choices: ["yes", "no"] }], steps: [{ id: "s", prompt: "p", proof: [{ schema: true }], output: { a: "string" }, webAccess: "inputs.web_access" }] };
+    expect(validateLoop(loopDefinitionSchema.parse(base)).errors).toEqual([]);
+    const wrong = loopDefinitionSchema.parse({ ...base, steps: [{ ...base.steps[0], webAccess: "inputs.nope" }] });
+    expect(validateLoop(wrong).errors.join(" ")).toMatch(/inputs.nope, which isn't one of the Loop's inputs/);
+  });
+
+  it("reads YAML against the schema alone", () => {
+    const def = readLoopYaml("oneLoop: 1\nname: R\nrequiresCheckCommand: true\nsteps: []\n");
+    expect(def).toMatchObject({ name: "R", requiresCheckCommand: true });
+    expect(() => readLoopYaml("oneLoop: 1\nsteps: []\n")).toThrow();
   });
 });

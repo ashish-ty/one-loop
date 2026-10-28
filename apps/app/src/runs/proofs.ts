@@ -27,6 +27,28 @@ export function proofCommand(p: { command: string }, checkCommand: string | null
   return p.command.trim() === "@check" ? checkCommand : p.command;
 }
 
+/** The step's output fields as ONE_LOOP_OUTPUT_<field>, so command Proofs can check them without templating agent text into shell. */
+export function outputEnv(output: Record<string, unknown> | null): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(output ?? {})) if (["string", "number", "boolean"].includes(typeof v)) env[`ONE_LOOP_OUTPUT_${k}`] = String(v);
+  return env;
+}
+
+/** Exits 0 when any repo in the workdir has uncommitted changes or commits beyond its upstream. */
+const CHANGED_SCRIPT = [
+  "g() { git -c safe.directory='*' \"$@\"; }",
+  "for d in . */; do",
+  '  [ -e "$d/.git" ] || continue',
+  '  if g -C "$d" status --porcelain | grep -q . || [ "$(g -C "$d" rev-list --count @{u}..HEAD 2>/dev/null || echo 0)" != 0 ]; then exit 0; fi',
+  "done",
+  "exit 1",
+].join("\n");
+
+async function stepChangedFiles(ctx: ProofContext): Promise<boolean> {
+  const res = await ctx.launcher.exec({ id: ctx.containerId, cmd: stepsCmd(`cd ${JSON.stringify(ctx.workdir)} && ${CHANGED_SCRIPT}`), timeoutSec: 60 });
+  return res.exitCode === 0;
+}
+
 /**
  * The deterministic Proofs a step's turn must show, in order: command, then schema.
  * Stops at the first failure. Approval and Judge Proofs are handled by their own slices.
@@ -37,11 +59,20 @@ export async function runDeterministicProofs(step: Step, ctx: ProofContext): Pro
   for (const p of ordered) {
     if ("command" in p) {
       const command = proofCommand(p, ctx.checkCommand);
+      if (!command && p.whenChanged) {
+        results.push({ kind: "command", ok: true, output: "", reasons: ["Skipped: the Workspace has no Check command."] });
+        continue;
+      }
       if (!command) {
         results.push({ kind: "command", ok: false, output: "", reasons: ["The step uses the Check command, and the Workspace has none."] });
         break;
       }
-      const res = await ctx.launcher.exec({ id: ctx.containerId, cmd: stepsCmd(stepsScript("proof", [command], ctx.workdir, ctx.runSecretNames)), env: ctx.runSecretEnv, timeoutSec: COMMAND_TIMEOUT_SEC });
+      if (p.whenChanged && !(await stepChangedFiles(ctx))) {
+        results.push({ kind: "command", ok: true, output: "", reasons: ["Skipped: the step changed no files."] });
+        continue;
+      }
+      const env = { ...outputEnv(ctx.turn.output), ...ctx.runSecretEnv };
+      const res = await ctx.launcher.exec({ id: ctx.containerId, cmd: stepsCmd(stepsScript("proof", [command], ctx.workdir, ctx.runSecretNames)), env, timeoutSec: COMMAND_TIMEOUT_SEC });
       const ok = res.exitCode === 0;
       results.push({ kind: "command", ok, output: res.output, reasons: ok ? [] : [res.timedOut ? `\`${command}\` timed out` : `\`${command}\` exited ${res.exitCode}`] });
       if (!ok) break;

@@ -53,6 +53,9 @@ importers:
       '@one-loop/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@one-loop/starter-loops':
+        specifier: workspace:*
+        version: link:../../packages/starter-loops
       fastify:
         specifier: ^5.2.0
         version: 5.12.7
@@ -246,6 +249,12 @@ importers:
       zod:
         specifier: ^3.24.1
         version: 3.25.76
+
+  packages/starter-loops:
+    dependencies:
+      '@one-loop/domain':
+        specifier: workspace:*
+        version: link:../domain
 
   test/e2e:
     devDependencies:

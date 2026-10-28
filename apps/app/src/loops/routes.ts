@@ -92,6 +92,21 @@ export async function loopRoutes(app: FastifyInstance, deps: AppDeps): Promise<v
     return reply.code(201).send({ id: loop.id, version: version.version, warnings: checked.warnings });
   });
 
+  // Starter Loops can't be edited, only copied; any Loop can be copied into a new one.
+  r.post("/api/loops/:id/copy", { config: { access: "loop.savePersonal" }, schema: { params: idParams, body: z.object({ home: z.enum(["personal", "catalog"]).default("personal") }) } }, async (req, reply) => {
+    const me = member(req);
+    if (req.body.home === "catalog" && !can(me.role, "loop.publish")) return fail(reply, 403, "forbidden", "Only Builders and Admins publish to the Catalog.");
+    const loop = await load(req.params.id);
+    if (!loop || !visibleTo(loop, me)) return fail(reply, 404, "not_found", "No such Loop.");
+    const [version] = await db.select().from(schema.loopVersions).where(and(eq(schema.loopVersions.loopId, loop.id), eq(schema.loopVersions.version, loop.latestVersion)));
+    const def = version!.definition as unknown as LoopDefinition;
+    let name = `${loop.name} (copy)`;
+    for (let n = 2; await nameTaken(db, name, req.body.home, me.id); n++) name = `${loop.name} (copy ${n})`;
+    const { loop: copy } = await createLoop(db, req.body.home, { ...def, name }, me.id, req.body.home === "personal" ? me.id : null, version!.id);
+    await audit(db, { actorId: me.id, action: "loop.copied", recordType: "loop", recordId: copy.id, details: { from: loop.id, version: version!.version, name } });
+    return reply.code(201).send({ id: copy.id, name });
+  });
+
   r.post("/api/loops/:id/versions", { config: { access: "loop.savePersonal" }, schema: { params: idParams, body: z.object({ definition: z.unknown() }) } }, async (req, reply) => {
     const me = member(req);
     const loop = await load(req.params.id);

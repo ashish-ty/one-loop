@@ -28,6 +28,12 @@ export interface SideTurn {
   model: string | null;
 }
 
+/** A step's web access: fixed, or following a yes/no input; the Instance switch still applies. */
+export function webAccessFor(step: Pick<Step, "webAccess">, inputs: Record<string, unknown>): boolean {
+  if (typeof step.webAccess === "boolean") return step.webAccess;
+  return ["yes", "true", "on"].includes(String(inputs[step.webAccess.slice("inputs.".length)] ?? "").toLowerCase());
+}
+
 /** Side sessions' keys start with this; their turns never change the Pass's session or output. */
 export const SIDE_SESSION = "judge:";
 export const isSideSession = (key: string | undefined) => Boolean(key?.startsWith(SIDE_SESSION));
@@ -270,7 +276,7 @@ export class RunEngine {
       gated: step.gated as Array<Record<string, unknown>>,
       askMember: step.askMember ?? def.askMember,
       tools: side ? { ...step.tools, readOnly: true } : step.tools,
-      webAccess: step.webAccess && settings.webToolsEnabled,
+      webAccess: webAccessFor(step, run.inputs) && settings.webToolsEnabled,
       maxBudgetUsd: def.stopRules.maxCostUsd,
     };
     await this.deps.gateway.control(runOwner(run.id), { op: "prompt", turn: turn as Record<string, unknown> });

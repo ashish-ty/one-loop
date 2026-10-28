@@ -5,6 +5,7 @@ import { createGitHubProvider, createGitLabProvider, type GitHost, type GitProvi
 import { loadInstallConfig, type InstallConfig } from "./config.js";
 import { createCipher, loadMasterKey } from "./crypto.js";
 import { createDeps } from "./deps.js";
+import { seedStarterLoops } from "./loops/starters.js";
 import { Orchestrator } from "./orchestrator.js";
 import { buildServer } from "./server.js";
 import { startSnapshotWorkers } from "./workspaces/routes.js";
@@ -39,6 +40,7 @@ async function main(): Promise<void> {
   await runMigrations(pool);
 
   const deps = createDeps(config, pool, cipher, buildProviders(config));
+  await seedStarterLoops(deps.db);
   await deps.jobs.start();
   const app = await buildServer({
     webRoot: config.webRoot,

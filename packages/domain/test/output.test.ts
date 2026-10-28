@@ -31,3 +31,18 @@ describe("step output", () => {
     expect(validateOutput(fields, sampleOutput(fields)).ok).toBe(true);
   });
 });
+
+describe("finding[] output", () => {
+  const fields = { findings: "finding[]" };
+
+  it("needs at least one finding, each with a source", () => {
+    expect(validateOutput(fields, { findings: [{ claim: "x", source: "a.ts:1" }] }).ok).toBe(true);
+    expect(validateOutput(fields, { findings: [] })).toMatchObject({ ok: false, error: /at least one finding/ });
+    expect(validateOutput(fields, { findings: [{ claim: "x", source: " " }] })).toMatchObject({ ok: false, error: /needs a source/ });
+  });
+
+  it("has a JSON Schema and a sample the schema accepts", () => {
+    expect(outputJsonSchema(fields).properties).toMatchObject({ findings: { type: "array", minItems: 1 } });
+    expect(validateOutput(fields, sampleOutput(fields)).ok).toBe(true);
+  });
+});

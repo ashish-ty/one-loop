@@ -43,7 +43,7 @@ export function pickTurn(turns: Turn[], used: Set<number>, prompt: string): { in
 }
 
 /** A value that fits a JSON Schema, for the default submit_output. */
-export function sampleFor(schema: { type?: string; enum?: unknown[]; items?: unknown; properties?: Record<string, unknown>; required?: string[] }): unknown {
+export function sampleFor(schema: { type?: string; enum?: unknown[]; items?: unknown; minItems?: number; properties?: Record<string, unknown>; required?: string[] }): unknown {
   if (schema.enum?.length) return schema.enum[0];
   switch (schema.type) {
     case "string":
@@ -53,7 +53,8 @@ export function sampleFor(schema: { type?: string; enum?: unknown[]; items?: unk
     case "boolean":
       return true;
     case "array":
-      return [];
+      // As few items as the schema allows.
+      return Array.from({ length: schema.minItems ?? 0 }, () => sampleFor((schema.items ?? {}) as never));
     case "object": {
       const out: Record<string, unknown> = {};
       for (const k of schema.required ?? Object.keys(schema.properties ?? {})) out[k] = sampleFor((schema.properties?.[k] ?? {}) as never);

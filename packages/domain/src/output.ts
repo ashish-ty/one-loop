@@ -9,6 +9,14 @@ function parse(t: FieldType): { base: string; optional: boolean; values?: string
   return { base, optional };
 }
 
+/** A claim and where it comes from: a URL or file:line. */
+const FINDINGS_JSON = {
+  type: "array",
+  minItems: 1,
+  items: { type: "object", properties: { claim: { type: "string" }, source: { type: "string", description: "A URL or file:line" } }, required: ["claim", "source"], additionalProperties: false },
+};
+const findings = z.array(z.object({ claim: z.string().min(1), source: z.string().trim().min(1, "every finding needs a source") }).strict()).min(1, "at least one finding");
+
 /** The JSON Schema of a step's submit_output tool, from its output fields. */
 export function outputJsonSchema(fields: Record<string, FieldType>): Record<string, unknown> {
   const properties: Record<string, unknown> = {};
@@ -18,7 +26,9 @@ export function outputJsonSchema(fields: Record<string, FieldType>): Record<stri
     properties[name] =
       f.base === "enum"
         ? { type: "string", enum: f.values }
-        : f.base.endsWith("[]")
+        : f.base === "finding[]"
+          ? FINDINGS_JSON
+          : f.base.endsWith("[]")
           ? { type: "array", items: { type: f.base.slice(0, -2) } }
           : { type: f.base };
     if (!f.optional) required.push(name);
@@ -39,7 +49,9 @@ function zodFor(t: FieldType): z.ZodTypeAny {
             ? z.boolean()
             : f.base === "string[]"
               ? z.array(z.string())
-              : z.array(z.number());
+              : f.base === "finding[]"
+                ? findings
+                : z.array(z.number());
   return f.optional ? base.optional() : base;
 }
 
@@ -58,7 +70,7 @@ export function sampleOutput(fields: Record<string, FieldType>): Record<string, 
   return Object.fromEntries(
     Object.entries(fields).map(([k, t]) => {
       const f = parse(t);
-      const v = f.base === "enum" ? f.values![0] : f.base === "number" ? 0 : f.base === "boolean" ? true : f.base.endsWith("[]") ? [] : `fake ${k}`;
+      const v = f.base === "enum" ? f.values![0] : f.base === "number" ? 0 : f.base === "boolean" ? true : f.base === "finding[]" ? [{ claim: `fake ${k}`, source: "README.md:1" }] : f.base.endsWith("[]") ? [] : `fake ${k}`;
       return [k, v];
     }),
   );

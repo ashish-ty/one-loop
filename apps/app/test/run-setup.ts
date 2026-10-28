@@ -24,7 +24,7 @@ export interface RunWorld {
 
 export const fakeScript = (actions: unknown[]) => "Do the request.\n```fake-agent\n" + JSON.stringify(actions) + "\n```";
 
-export async function startRunWorld(opts: { repo?: string; checkCommand?: string; startSteps?: string[]; services?: unknown[]; setupSecrets?: Record<string, string>; runSecrets?: Record<string, string>; cpus?: number; ports?: Array<{ name: string; port: number }>; host?: "github" | "gitlab"; ownerAccess?: number } = {}): Promise<RunWorld> {
+export async function startRunWorld(opts: { repo?: string; checkCommand?: string | null; startSteps?: string[]; services?: unknown[]; setupSecrets?: Record<string, string>; runSecrets?: Record<string, string>; cpus?: number; ports?: Array<{ name: string; port: number }>; host?: "github" | "gitlab"; ownerAccess?: number } = {}): Promise<RunWorld> {
   const h = await startHarness({}, { launcher: true, listen: true });
   const host = opts.host ?? "github";
   const repo = opts.repo ?? "acme/world";
@@ -36,7 +36,7 @@ export async function startRunWorld(opts: { repo?: string; checkCommand?: string
   await h.pool.query("insert into instance_settings (id, run_cpus, run_memory_mb) values (1, 4, 8192) on conflict (id) do update set run_cpus = 4, run_memory_mb = 8192");
   const avail = (await h.app.inject({ method: "GET", url: `/api/admin/repositories/available?host=${host}`, ...as(admin) })).json().repositories as Array<{ externalId: string; fullPath: string }>;
   const repoId = (await h.app.inject({ method: "POST", url: "/api/admin/repositories", ...as(admin), payload: { host, externalId: avail.find((r) => r.fullPath === repo)!.externalId } })).json().repository.id;
-  const ws = await h.app.inject({ method: "POST", url: "/api/workspaces", ...as(builder), payload: { name: "world", repositories: [{ repositoryId: repoId, dir: "app" }], startSteps: opts.startSteps ?? [], services: opts.services ?? [], ports: opts.ports ?? [], cpus: opts.cpus ?? 1, memoryMb: 1024, diskGb: 10, checkCommand: opts.checkCommand ?? "test -f README.md" } });
+  const ws = await h.app.inject({ method: "POST", url: "/api/workspaces", ...as(builder), payload: { name: "world", repositories: [{ repositoryId: repoId, dir: "app" }], startSteps: opts.startSteps ?? [], services: opts.services ?? [], ports: opts.ports ?? [], cpus: opts.cpus ?? 1, memoryMb: 1024, diskGb: 10, checkCommand: opts.checkCommand === undefined ? "test -f README.md" : opts.checkCommand } });
   expect(ws.statusCode, ws.body).toBe(201);
   const wsId = ws.json().id as string;
   for (const [scope, secrets] of [["setup", opts.setupSecrets], ["run", opts.runSecrets]] as const) {

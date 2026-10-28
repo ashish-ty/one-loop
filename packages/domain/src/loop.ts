@@ -7,8 +7,11 @@ const inputName = z.string().regex(/^[a-z][a-zA-Z0-9_]{0,39}$/, "a name like bas
 const duration = z.string().regex(/^[0-9]{1,4}[mhd]$/, "like 90m, 4h or 2d");
 
 export const INPUT_TYPES = ["string", "repo", "branch", "issue_url", "choice"] as const;
-/** Output field types: string, number, boolean, string[], number[], enum:a|b, each optionally ending in "?". */
-export const outputFieldType = z.string().regex(/^(string|number|boolean|string\[\]|number\[\]|enum:[a-z0-9_-]+(\|[a-z0-9_-]+)*)\??$/, "string, number, boolean, string[], number[] or enum:a|b, optionally ending in ?");
+/**
+ * Output field types: string, number, boolean, string[], number[], enum:a|b, and finding[]
+ * (claims each with a source, at least one), each optionally ending in "?".
+ */
+export const outputFieldType = z.string().regex(/^(string|number|boolean|string\[\]|number\[\]|finding\[\]|enum:[a-z0-9_-]+(\|[a-z0-9_-]+)*)\??$/, "string, number, boolean, string[], number[], finding[] or enum:a|b, optionally ending in ?");
 
 export const inputSchema = z
   .object({
@@ -22,7 +25,8 @@ export const inputSchema = z
   .strict();
 
 export const proofSchema = z.union([
-  z.object({ command: z.string().max(5000) }).strict(),
+  /** whenChanged: only when the step changed files; with @check, also skipped when the Workspace has none. */
+  z.object({ command: z.string().max(5000), whenChanged: z.boolean().optional() }).strict(),
   z.object({ schema: z.literal(true) }).strict(),
   z.object({ approval: z.literal(true) }).strict(),
   z.object({ judge: z.object({ criteria: z.string().min(1).max(5000), model: z.string().max(200).nullable().default(null) }).strict() }).strict(),
@@ -60,7 +64,8 @@ export const stepSchema = z
     harness: z.string().max(40).nullable().optional(),
     model: z.string().max(200).nullable().optional(),
     tools: toolsSchema.default({}),
-    webAccess: z.boolean().default(false),
+    /** On, off, or following a yes/no input ("inputs.web_access"); the Instance switch still applies. */
+    webAccess: z.union([z.boolean(), z.string().regex(/^inputs\.[a-z][a-zA-Z0-9_]{0,39}$/, "true, false or inputs.<name>")]).default(false),
     askMember: z.boolean().optional(),
     output: z.record(z.string().regex(/^[a-z][a-zA-Z0-9_]{0,39}$/), outputFieldType).default({}),
     proof: z.array(proofSchema).max(6).default([]),
@@ -103,6 +108,8 @@ export const loopDefinitionSchema = z
     harness: z.string().max(40).nullable().default(null),
     model: z.string().max(200).nullable().default(null),
     askMember: z.boolean().default(true),
+    /** Refuse to Raise on a Workspace with no Check command, before any spend. */
+    requiresCheckCommand: z.boolean().default(false),
     inboxExpiryDays: z.number().int().min(1).max(90).nullable().default(null),
     inputs: z.array(inputSchema).max(30).default([]),
     stopRules: stopRulesSchema.default({}),
@@ -198,6 +205,8 @@ export function validateLoop(def: LoopDefinition, resolver: LoopResolver = defau
       if (step.webAccess && !caps.has("web_tools")) errors.push(`${name} needs ${CAPABILITY_LABEL.web_tools}, which ${harness} can't provide.`);
     }
 
+    if (typeof step.webAccess === "string" && !def.inputs.some((i) => `inputs.${i.name}` === step.webAccess)) errors.push(`${name}'s web access follows ${step.webAccess}, which isn't one of the Loop's inputs.`);
+
     if (step.skipIf) {
       try {
         for (const ref of conditionRefs(parseCondition(step.skipIf))) checkRef(ref, `${name}'s skip condition`);
@@ -236,6 +245,12 @@ export function exportLoopYaml(def: LoopDefinition): string {
 }
 
 export type ImportResult = { ok: true; definition: LoopDefinition; warnings: string[] } | { ok: false; errors: string[] };
+
+/** Reads a Loop's YAML against the schema alone, without cross-Loop checks; throws if it doesn't parse. */
+export function readLoopYaml(text: string): LoopDefinition {
+  const { oneLoop: _version, ...rest } = parseYaml(text) as Record<string, unknown>;
+  return loopDefinitionSchema.parse(rest);
+}
 
 export function importLoopYaml(text: string, resolver: LoopResolver = defaultResolver): ImportResult {
   let raw: unknown;

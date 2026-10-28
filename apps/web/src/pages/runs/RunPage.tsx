@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { api } from "../../api.js";
 import { ActivityLog } from "./ActivityLog.js";
+import { SteeringBox, type Note } from "./SteeringBox.js";
 import { groupActivity } from "./activity.js";
 import { ItemCard, type InboxItem } from "../inbox/ItemCard.js";
 import { pillClass, stateLabel, type RunSummary } from "./types.js";
@@ -25,6 +26,7 @@ interface RunPageData {
   run: RunSummary & { outputs: Record<string, unknown>; errorMessage: string | null; isOwner: boolean; runningMs: number; runningSince: string | null };
   openItem: { id: string; kind: string; payload: Record<string, unknown>; expiresAt: string | null } | null;
   meters: { costUsd: number; budgetUsd: number; runningMs: number; runningLimitMs: number; failedProofs: number; maxFailedProofs: number | null; maxPasses: number | null } | null;
+  notes: Note[];
   proposals: Array<{ id: string; action: string; state: string; summary: string; result: Record<string, unknown> | null }>;
   brief: { requestText: string; decisions: string[]; inputs: Record<string, unknown> };
   definition: { steps: StepDef[]; stopRules?: { maxCostUsd?: number } };
@@ -144,6 +146,7 @@ export function RunPage({ id }: { id: string }) {
               <pre className="log">{JSON.stringify(run.outputs, null, 2)}</pre>
             </>
           )}
+          {run.isOwner && <SteeringBox runId={id} notes={page.data.notes} live={!["done", "failed", "cancelled"].includes(run.state)} />}
           <div className="sect">Brief</div>
           <p className="small">{brief.requestText}</p>
           {brief.decisions.length > 0 && (

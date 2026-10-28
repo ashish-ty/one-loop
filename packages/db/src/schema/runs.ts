@@ -172,3 +172,23 @@ export const proposals = pgTable(
   },
   (t) => [index("proposals_run").on(t.runId)],
 );
+
+/** The Owner's notes to a Run's Harness, delivered exactly as written at its next turn. */
+export const steeringNotes = pgTable(
+  "steering_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    interrupt: boolean("interrupt").notNull().default(false),
+    sentBy: uuid("sent_by")
+      .notNull()
+      .references(() => members.id),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    turnId: text("turn_id"),
+  },
+  (t) => [index("steering_notes_run").on(t.runId)],
+);

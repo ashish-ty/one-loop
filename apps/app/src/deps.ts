@@ -17,6 +17,7 @@ import { TokenStore } from "./tokens.js";
 import { ProxyMetrics } from "./proxy/proxy.js";
 import { registerApprovals } from "./runs/approvals.js";
 import { RunEngine } from "./runs/engine.js";
+import { registerSteering } from "./runs/steering.js";
 import { registerStopRules } from "./runs/stop-rules.js";
 import { InboxService } from "./inbox/service.js";
 import { RunEventHub } from "./runs/live.js";
@@ -51,5 +52,6 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
   deps.engine.attach();
   registerApprovals(deps, deps.engine);
   registerStopRules(deps, deps.engine);
+  deps.steering = registerSteering(deps, deps.engine);
   return deps;
 }

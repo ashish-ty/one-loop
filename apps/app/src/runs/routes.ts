@@ -9,6 +9,7 @@ import { describeProposal } from "./approvals.js";
 import { costLimit, runningTimeLimitMs } from "./stop-rules.js";
 import { readFullPayload } from "./live.js";
 import { RaiseError, raiseRun } from "./raise.js";
+import { SteeringError } from "./steering.js";
 
 const idParams = z.object({ id: z.string().uuid() });
 const STATES = ["queued", "starting", "running", "paused", "done", "failed", "cancelled"] as const;
@@ -96,12 +97,23 @@ export async function runRoutes(app: FastifyInstance, deps: AppDeps): Promise<vo
       run: { ...runSummary(row.run, row.loopName, row.workspaceName, row.ownerName), outputs: row.run.outputs, inputs: row.run.inputs, errorMessage: row.run.errorMessage, isOwner, runningMs: row.run.runningMs, runningSince: row.run.runningSince },
       // The open Inbox item is the Owner's alone to see and answer.
       meters,
+      notes: isOwner ? (await deps.steering.list(row.run.id)).map((n) => ({ id: n.id, text: n.text, interrupt: n.interrupt, sentAt: n.sentAt, deliveredAt: n.deliveredAt })) : [],
       openItem: isOwner && open ? { id: open.id, kind: open.kind, payload: open.payload, expiresAt: open.expiresAt } : null,
       brief: { requestText: row.brief.requestText, decisions: row.brief.decisions, inputs: row.brief.inputs },
       definition: row.definition,
       passes: passes.map((p) => ({ ...p, proofs: proofs.filter((x) => x.passId === p.id) })),
       proposals: proposals.map((p) => ({ id: p.id, passId: p.passId, action: p.action, args: p.args, state: p.state, needsYes: p.needsYes, summary: describeProposal(p.action, p.args, p.declaration), result: p.result })),
     };
+  });
+
+  r.post("/api/runs/:id/notes", { config: { access: "run.steerOwn" }, schema: { params: idParams, body: z.object({ text: z.string().trim().min(1).max(20_000), interrupt: z.boolean().default(false) }) } }, async (req, reply) => {
+    try {
+      const note = await deps.steering.send(req.params.id, member(req), req.body.text, req.body.interrupt);
+      return reply.code(201).send({ note });
+    } catch (error) {
+      if (error instanceof SteeringError) return fail(reply, error.status, "steering", error.message);
+      throw error;
+    }
   });
 
   r.get("/api/runs/:id/events", { config: { access: "member" }, schema: { params: idParams, querystring: z.object({ after: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(5000).default(1000) }) } }, async (req) => {

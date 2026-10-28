@@ -180,14 +180,27 @@ export class RunEngine {
   }
 
   /** Sends one prompt turn of a Pass to the runner. A Pass may take several turns (an answer continues it). */
-  async runTurn(ctx: RunCtx, pass: PassRow, text: string, resumeSessionId: string | null): Promise<void> {
+  async runTurn(ctx: RunCtx, pass: PassRow, prompt: string, resumeSessionId: string | null): Promise<void> {
+    let text = prompt;
     const { run, def } = ctx;
     const { step, repeat } = ctx.steps[run.stepIndex]!;
     const settings = await getSettings(this.deps.db);
     const repos = await runRepos(this.deps, ctx.ws.id);
     const turnNo = pass.turnId ? Number(pass.turnId.split(".")[1] ?? 0) + 1 : 1;
     const turnId = `${pass.id}.${turnNo}`;
-    await this.deps.db.update(schema.passes).set({ turnId }).where(eq(schema.passes.id, pass.id));
+    // Waiting Steering notes go to this turn, in order, exactly as written.
+    const notes = await this.deps.db.transaction(async (tx) => {
+      await tx.update(schema.passes).set({ turnId }).where(eq(schema.passes.id, pass.id));
+      const waiting = await tx
+        .update(schema.steeringNotes)
+        .set({ deliveredAt: new Date(), turnId })
+        .where(and(eq(schema.steeringNotes.runId, run.id), isNull(schema.steeringNotes.deliveredAt)))
+        .returning();
+      waiting.sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime());
+      if (waiting.length) await appendRunEvent(tx, run.id, "steering_delivered", { turnId, passId: pass.id, notes: waiting.map((n) => ({ id: n.id, text: n.text })) });
+      return waiting;
+    });
+    if (notes.length) text = `${text}\n\n# Steering notes from the Run's Owner\n${notes.map((n) => n.text).join("\n\n")}`;
     const turn: TurnSpec = {
       turnId,
       sessionKey: repeat ? `repeat:${repeat.until}` : `step:${step.id}:${pass.number}`,

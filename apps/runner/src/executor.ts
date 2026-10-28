@@ -49,7 +49,8 @@ export class TurnExecutor {
     if (!a) {
       a = this.opts.makeAdapter?.(harness, model, cwd) ?? (() => {
         const profile = profileFor(harness);
-        const launch = profile.launch({ ...this.opts.launch, model });
+        const launch = profile.launch({ ...this.opts.launch, model, mcpServers: [this.tools.descriptor] });
+        if (process.env.ONE_LOOP_HARNESS_DEBUG) this.opts.emit("harness_launch", { harness, command: launch.command, args: launch.args, config: launch.env.OPENCODE_CONFIG_CONTENT ?? null });
         return new AcpAdapter(profile, { ...launch, env: agentEnv(process.env, launch.env) }, this.opts.spawn, cwd);
       })();
       this.adapters.set(key, a);
@@ -99,6 +100,8 @@ export class TurnExecutor {
       emit("turn_started", { turnId: spec.turnId, sessionKey: spec.sessionKey, sessionId });
 
       this.tools.beginTurn({ outputFields: spec.outputFields, gated: spec.gated as GatedAction[], askMember: spec.askMember });
+      // Harnesses that take one-loop's tools from config (opencode) cache the list; wait until they've re-read it.
+      if (spec.harness === "opencode") await this.tools.waitUntilListed(5000);
       let end = await this.stream(adapter, sessionId, spec.text, spec.turnId, result);
       const needsOutput = Object.keys(spec.outputFields).length > 0;
       if (needsOutput && end === "end_turn" && !this.tools.result.output && !this.tools.result.question) {
@@ -113,6 +116,7 @@ export class TurnExecutor {
     } catch (error) {
       result.error = (error as Error).message;
     }
+    if (process.env.ONE_LOOP_HARNESS_DEBUG) emit("harness_stderr", { turnId: spec.turnId, stderr: this.sessions.get(spec.sessionKey)?.adapter.stderrTail ?? "" });
     emit("turn_ended", result);
   }
 

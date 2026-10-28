@@ -43,6 +43,7 @@ export type AdapterEvent =
 
 export interface Adapter {
   readonly capabilities: CapabilityMatrix;
+  readonly stderrTail?: string;
   startSession(opts: SessionOpts): Promise<string>;
   /** Required capability: picks a saved session up again, in a new Harness process if need be. */
   resumeSession(id: string, opts: SessionOpts): Promise<void>;

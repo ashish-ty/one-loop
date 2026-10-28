@@ -9,6 +9,8 @@ export interface LaunchContext {
   /** Where the Harness keeps sessions: on the Run's session volume. */
   home: string;
   webToolsAllowed: boolean;
+  /** one-loop's own MCP server, for Harnesses that only take MCP servers from their config. */
+  mcpServers?: Array<{ name: string; url: string; headers: Record<string, string> }>;
 }
 
 export interface Launch {
@@ -26,6 +28,8 @@ export interface Profile {
   launch(ctx: LaunchContext): Launch;
   /** ACP `_meta` for session/new and session/load, for each Harness's quirks. */
   sessionMeta(opts: SessionOpts): Record<string, unknown> | undefined;
+  /** False when the Harness gets one-loop's MCP server from its own config instead of ACP's session/new. */
+  mcpOverAcp?: boolean;
 }
 
 export const FAKE_AGENT_BIN = process.env.ONE_LOOP_FAKE_AGENT_BIN ?? "/opt/one-loop/fake-agent/dist/main.js";

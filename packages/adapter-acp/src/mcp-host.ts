@@ -50,9 +50,17 @@ export class OneLoopTools {
   private tools: TurnTools = { outputFields: {}, gated: [], askMember: false };
   private record: TurnRecord = { output: null, outputError: null, proposals: [], question: null };
   private url = "";
+  /** Bumped whenever a turn's tools change; the stdio bridge watches it to tell the Harness. */
+  private version = 0;
+  private listedVersion = -1;
+  private listedWaiters: Array<() => void> = [];
 
   async start(): Promise<void> {
     this.server = createServer((req, res) => {
+      if (req.url === `/mcp/${this.secret}/version`) {
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ version: this.version }));
+        return;
+      }
       if (!req.url?.startsWith(`/mcp/${this.secret}`)) {
         res.writeHead(404).end();
         return;
@@ -82,6 +90,7 @@ export class OneLoopTools {
 
   /** Sets what the next turn may call, and clears what the last one recorded. */
   beginTurn(tools: TurnTools): void {
+    if (JSON.stringify(tools) !== JSON.stringify(this.tools)) this.version++;
     this.tools = tools;
     this.record = { output: null, outputError: null, proposals: [], question: null };
   }
@@ -91,13 +100,27 @@ export class OneLoopTools {
     this.record = { ...this.record, output: null, outputError: null };
   }
 
+  /** Resolves once the Harness has listed the current tools (or after the timeout). */
+  waitUntilListed(timeoutMs: number): Promise<boolean> {
+    if (this.listedVersion === this.version) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const t = setTimeout(() => resolve(false), timeoutMs);
+      this.listedWaiters.push(() => {
+        clearTimeout(t);
+        resolve(true);
+      });
+    });
+  }
+
   get result(): TurnRecord {
     return this.record;
   }
 
   private mcpServer(): McpServer {
-    const s = new McpServer({ name: "one-loop", version: "1" }, { capabilities: { tools: {} } });
+    const s = new McpServer({ name: "one-loop", version: "1" }, { capabilities: { tools: { listChanged: true } } });
     s.setRequestHandler(ListToolsRequestSchema, async () => {
+      this.listedVersion = this.version;
+      for (const w of this.listedWaiters.splice(0)) w();
       const tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }> = [];
       if (Object.keys(this.tools.outputFields).length) {
         tools.push({ name: "submit_output", description: "Submit this step's output. Call it exactly once, at the end of your work, with every required field.", inputSchema: outputJsonSchema(this.tools.outputFields) });

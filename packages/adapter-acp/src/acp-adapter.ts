@@ -35,6 +35,11 @@ export class AcpAdapter implements Adapter {
     private readonly cwd: string,
   ) {}
 
+  /** The end of the Harness's stderr, for diagnostics. */
+  get stderrTail(): string {
+    return this.stderr;
+  }
+
   get capabilities(): CapabilityMatrix {
     return this.profile.capabilities;
   }
@@ -47,7 +52,7 @@ export class AcpAdapter implements Adapter {
     }
     const child = this.spawn(this.launch.command, this.launch.args, { env: this.launch.env, cwd: this.cwd, stdio: ["pipe", "pipe", "pipe"] });
     this.child = child;
-    child.stderr?.on("data", (c: Buffer) => (this.stderr = (this.stderr + c.toString()).slice(-8000)));
+    child.stderr?.on("data", (c: Buffer) => (this.stderr = (this.stderr + c.toString()).slice(-(process.env.ONE_LOOP_HARNESS_DEBUG ? 200_000 : 8000))));
     child.on("exit", (code) => {
       for (const s of this.sessions.values()) {
         if (!s.inTurn) continue;
@@ -86,6 +91,7 @@ export class AcpAdapter implements Adapter {
   }
 
   private mcp(opts: SessionOpts): acp.McpServer[] {
+    if (this.profile.mcpOverAcp === false) return [];
     return opts.mcpServers.map((m) => ({ type: "http" as const, name: m.name, url: m.url, headers: Object.entries(m.headers).map(([name, value]) => ({ name, value })) }));
   }
 

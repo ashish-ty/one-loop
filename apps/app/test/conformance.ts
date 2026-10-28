@@ -14,7 +14,7 @@ export interface Conformance {
   model: FakeModel;
   port: number;
   /** Starts a runner container; returns its owner and a stop function. */
-  runner(opts?: { volume?: string; files?: Record<string, string> }): Promise<{ owner: Owner; stop: () => Promise<void> }>;
+  runner(opts?: { volume?: string; files?: Record<string, string> }): Promise<{ owner: Owner; containerId: string; stop: () => Promise<void> }>;
   turn(owner: Owner, turn: Record<string, unknown>, timeoutMs?: number): Promise<{ ended: TurnEnded; events: Array<{ kind: string; payload: Record<string, unknown> }> }>;
   script(replies: Reply[]): void;
   stop(): Promise<void>;
@@ -51,6 +51,7 @@ export async function startConformance(): Promise<Conformance> {
         ONE_LOOP_OWNER: `run:${owner.id}`,
         ONE_LOOP_PROXY_URL: `http://host.docker.internal:${port}/proxy`,
         ONE_LOOP_PROXY_TOKEN: proxyToken,
+        ...(process.env.CONFORMANCE_DEBUG ? { ONE_LOOP_HARNESS_DEBUG: "1" } : {}),
       },
       limits: { cpus: 2, memoryMb: 2048 },
       volumes: [
@@ -64,6 +65,7 @@ export async function startConformance(): Promise<Conformance> {
     await h.deps.gateway.waitForRunner(owner, 60_000);
     return {
       owner,
+      containerId: id,
       stop: async () => {
         const removed = await h.deps.launcher.remove(id);
         if (process.env.CONFORMANCE_DEBUG) console.log(removed.logs.slice(-4000));

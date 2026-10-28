@@ -6,6 +6,9 @@ export { OneLoopTools, type ProposalCall, type TurnRecord, type TurnTools } from
 
 import { registerProfile } from "./profiles.js";
 import { claudeCodeProfile } from "./profiles/claude-code.js";
+import { opencodeProfile } from "./profiles/opencode.js";
 
 registerProfile(claudeCodeProfile);
-export { claudeCodeProfile };
+registerProfile(opencodeProfile);
+export { claudeCodeProfile, opencodeProfile };
+export { opencodeConfig, opencodeModel } from "./profiles/opencode.js";

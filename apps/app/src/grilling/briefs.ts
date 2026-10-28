@@ -76,13 +76,72 @@ export async function raiseBrief(deps: AppDeps, id: string, member: Member): Pro
       briefId: b.id,
       conversationId: b.conversationId,
     });
-    if (b.conversationId) {
-      const [left] = await deps.db.select({ id: schema.briefs.id }).from(schema.briefs).where(and(eq(schema.briefs.conversationId, b.conversationId), eq(schema.briefs.state, "pending")));
-      if (!left) await deps.db.update(schema.conversations).set({ stage: "done", lastActivityAt: new Date() }).where(eq(schema.conversations.id, b.conversationId));
-    }
+    if (b.conversationId) await finishIfRaised(deps, b.conversationId);
     return { runId: res.runId };
   } catch (error) {
     if (error instanceof RaiseError) throw new GrillingError(error.status, error.code, error.message);
     throw error;
   }
+}
+
+/** Discard a pending Brief; the Conversation keeps its transcript. */
+export async function discardBrief(deps: AppDeps, id: string, member: Member): Promise<void> {
+  const b = await mine(deps, id, member);
+  if (b.state !== "pending") throw new GrillingError(409, "not_pending", "Only a pending Brief can be discarded.");
+  await deps.db.update(schema.briefs).set({ state: "discarded" }).where(eq(schema.briefs.id, id));
+  if (b.conversationId) await finishIfRaised(deps, b.conversationId);
+}
+
+/**
+ * Changing a Brief's Loop keeps the request and decisions, maps inputs that share a name
+ * and leaves the rest empty. A Loop whose Grilling is required sends the Brief back to Questions.
+ */
+export async function changeBriefLoop(deps: AppDeps, id: string, member: Member, loopId: string): Promise<{ backToQuestions: boolean }> {
+  const b = await mine(deps, id, member);
+  if (b.state !== "pending") throw new GrillingError(409, "not_pending", "This Brief has already been raised.");
+  const [row] = await deps.db
+    .select({ loop: schema.loops, version: schema.loopVersions })
+    .from(schema.loops)
+    .innerJoin(schema.loopVersions, and(eq(schema.loopVersions.loopId, schema.loops.id), eq(schema.loopVersions.version, schema.loops.latestVersion)))
+    .where(eq(schema.loops.id, loopId));
+  if (!row || (row.loop.home === "personal" && row.loop.ownerId !== member.id) || (row.loop.home === "starter" && row.loop.hidden && member.role !== "admin")) throw new GrillingError(404, "loop_not_found", "No such Loop.");
+  if (b.conversationId) {
+    const [conv] = await deps.db.select({ pinnedLoopId: schema.conversations.pinnedLoopId }).from(schema.conversations).where(eq(schema.conversations.id, b.conversationId));
+    if (conv?.pinnedLoopId && conv.pinnedLoopId !== loopId) throw new GrillingError(409, "pinned", "This Conversation's Loop is pinned; every Brief uses it.");
+  }
+  const def = loopDefinitionSchema.parse(row.version.definition);
+  const names = new Set(def.inputs.map((i) => i.name));
+  const inputs = Object.fromEntries(Object.entries(b.inputs).filter(([k]) => k === "request" || names.has(k)));
+  const backToQuestions = def.grilling === "required";
+  await deps.db
+    .update(schema.briefs)
+    .set({ loopVersionId: row.version.id, inputs, ...(backToQuestions ? { sharpness: "needs answers" } : {}) })
+    .where(eq(schema.briefs.id, id));
+  if (backToQuestions && b.conversationId) await deps.db.update(schema.conversations).set({ stage: "questions", lastActivityAt: new Date() }).where(eq(schema.conversations.id, b.conversationId));
+  return { backToQuestions };
+}
+
+/** Raise all pending: every ready Brief raises its own Run; those that can't say why. */
+export async function raiseAllPending(deps: AppDeps, conversationId: string, member: Member): Promise<Array<{ briefId: string; runId?: string; error?: string }>> {
+  const pending = await deps.db
+    .select({ id: schema.briefs.id })
+    .from(schema.briefs)
+    .where(and(eq(schema.briefs.conversationId, conversationId), eq(schema.briefs.state, "pending"), eq(schema.briefs.createdBy, member.id)))
+    .orderBy(asc(schema.briefs.createdAt));
+  const out: Array<{ briefId: string; runId?: string; error?: string }> = [];
+  for (const { id } of pending) {
+    try {
+      out.push({ briefId: id, ...(await raiseBrief(deps, id, member)) });
+    } catch (error) {
+      if (!(error instanceof GrillingError)) throw error;
+      out.push({ briefId: id, error: error.message });
+    }
+  }
+  return out;
+}
+
+async function finishIfRaised(deps: AppDeps, conversationId: string): Promise<void> {
+  const [left] = await deps.db.select({ id: schema.briefs.id }).from(schema.briefs).where(and(eq(schema.briefs.conversationId, conversationId), eq(schema.briefs.state, "pending")));
+  const [raised] = await deps.db.select({ id: schema.briefs.id }).from(schema.briefs).where(and(eq(schema.briefs.conversationId, conversationId), eq(schema.briefs.state, "raised")));
+  if (!left && raised) await deps.db.update(schema.conversations).set({ stage: "done", lastActivityAt: new Date() }).where(eq(schema.conversations.id, conversationId));
 }

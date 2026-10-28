@@ -65,9 +65,10 @@ export function QuestionsStage({ id, status, cap, pinned, messages, briefs, loop
           Send
         </button>
       </form>
-      {cap === "none" && loopGrilling !== "required" && (pinned || briefs.length > 0) && (
+      {/* On a required Loop, Review shows "needs answers" until Grilling marks the Brief sharp. */}
+      {cap === "none" && (pinned || briefs.some((b) => b.state === "pending")) && (
         <button onClick={() => review.mutate()} disabled={!idle}>
-          Skip to review
+          {loopGrilling === "required" ? "Go to review" : "Skip to review"}
         </button>
       )}
       {error && <p className="c-warn small">{error.message}</p>}

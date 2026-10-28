@@ -20,6 +20,8 @@ const DATA: Record<ReplyKind, z.ZodTypeAny> = {
     inputs: z.record(z.unknown()).default({}),
     decisions: z.array(z.string().max(2000)).max(100).default([]),
     sharpness: z.enum(["sharp", "needs answers"]).default("sharp"),
+    /** Which of the Conversation's pending Briefs, from 0; past the end starts another. */
+    index: z.number().int().min(0).max(20).optional(),
   }),
   loop_draft: z.object({ yaml: z.string().min(1).max(200_000) }),
   workspace_draft: z.object({ definition: z.record(z.unknown()) }),

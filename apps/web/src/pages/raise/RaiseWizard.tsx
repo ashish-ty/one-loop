@@ -6,7 +6,7 @@ import type { ConversationView } from "../conversations/types.js";
 import { BriefCardView } from "./BriefCardView.js";
 import { LET_GRILLING_CHOOSE, PickStage } from "./PickStage.js";
 import { QuestionsStage } from "./QuestionsStage.js";
-import type { BriefCard } from "./types.js";
+import { missingForRaise, type BriefCard } from "./types.js";
 
 type WizardView = Omit<ConversationView, "briefs" | "conversation"> & {
   briefs: BriefCard[];
@@ -45,6 +45,33 @@ export function RaiseStart({ pinnedLoopId }: { pinnedLoopId?: string }) {
   );
 }
 
+/** Stage 4: the Briefs as stacked cards; Raise all pending raises every ready one, with no ordering between them. */
+function ReviewStage({ id, briefs, pinned, onChange }: { id: string; briefs: BriefCard[]; pinned: boolean; onChange: () => void }) {
+  const raiseAll = useMutation({ mutationFn: () => api<{ results: Array<{ error?: string }> }>(`/api/conversations/${id}/raise-all`, { method: "POST" }), onSettled: onChange });
+  const pending = briefs.filter((b) => b.state === "pending");
+  const ready = pending.filter((b) => missingForRaise(b).length === 0);
+  const failures = (raiseAll.data?.results ?? []).filter((r) => r.error).map((r) => r.error!);
+  return (
+    <section>
+      <h2>Review</h2>
+      {pending.length > 1 && (
+        <button className="primary" disabled={ready.length === 0 || raiseAll.isPending} onClick={() => raiseAll.mutate()}>
+          Raise all pending ({ready.length})
+        </button>
+      )}
+      {failures.length > 0 && (
+        <p role="alert" className="c-warn small">
+          {failures.join(" ")}
+        </p>
+      )}
+      {briefs.length === 0 && <p className="muted">Every Brief here was discarded.</p>}
+      {briefs.map((b) => (
+        <BriefCardView key={b.id} brief={b} pinned={pinned} onChange={onChange} />
+      ))}
+    </section>
+  );
+}
+
 /** The wizard on an existing Conversation, at its stage. */
 export function RaiseWizard({ id }: { id: string }) {
   const qc = useQueryClient();
@@ -64,12 +91,7 @@ export function RaiseWizard({ id }: { id: string }) {
       <h1>Raise</h1>
       <Steps at={atReview ? 2 : 1} />
       {atReview ? (
-        <section>
-          <h2>Review</h2>
-          {briefs.map((b) => (
-            <BriefCardView key={b.id} brief={b} onChange={refresh} />
-          ))}
-        </section>
+        <ReviewStage id={id} briefs={briefs.filter((b) => b.state !== "discarded")} pinned={Boolean(c.pinnedLoopId)} onChange={refresh} />
       ) : (
         <QuestionsStage id={id} status={c.status} cap={c.cap} pinned={Boolean(c.pinnedLoopId)} messages={messages} briefs={briefs} loopGrilling={loopGrilling} onChange={refresh} />
       )}

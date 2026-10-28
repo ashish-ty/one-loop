@@ -3,7 +3,7 @@ import { z } from "zod";
 import { member } from "../auth/plugin.js";
 import type { AppDeps } from "../context.js";
 import { fail, typed } from "../http.js";
-import { raiseBrief, updateBrief } from "./briefs.js";
+import { changeBriefLoop, discardBrief, raiseAllPending, raiseBrief, updateBrief } from "./briefs.js";
 import { CONVERSATION_KINDS, GrillingError } from "./service.js";
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -70,6 +70,24 @@ export async function conversationRoutes(app: FastifyInstance, deps: AppDeps): P
 
   r.post("/api/briefs/:id/raise", { config: { access: "run.raise" }, schema: { params: idParams } }, (req, reply) =>
     handle(reply, async () => reply.code(201).send(await raiseBrief(deps, req.params.id, member(req)))),
+  );
+
+  r.post("/api/briefs/:id/discard", { config: { access: "run.raise" }, schema: { params: idParams } }, (req, reply) =>
+    handle(reply, async () => {
+      await discardBrief(deps, req.params.id, member(req));
+      return reply.code(204).send();
+    }),
+  );
+
+  r.post("/api/briefs/:id/loop", { config: { access: "run.raise" }, schema: { params: idParams, body: z.object({ loopId: z.string().uuid() }) } }, (req, reply) =>
+    handle(reply, async () => changeBriefLoop(deps, req.params.id, member(req), req.body.loopId)),
+  );
+
+  r.post("/api/conversations/:id/raise-all", { config: { access: "run.raise" }, schema: { params: idParams } }, (req, reply) =>
+    handle(reply, async () => {
+      await g.get(req.params.id, member(req));
+      return { results: await raiseAllPending(deps, req.params.id, member(req)) };
+    }),
   );
 
   r.patch("/api/conversations/:id", { config: { access: "grilling.use" }, schema: { params: idParams, body: z.object({ workspaceId: z.string().uuid().nullable() }) } }, (req, reply) =>

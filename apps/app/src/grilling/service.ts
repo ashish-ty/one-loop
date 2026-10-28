@@ -312,7 +312,10 @@ export class GrillingService {
       decisions: (data.decisions as string[]) ?? [],
       sharpness: String(data.sharpness ?? "sharp"),
     };
-    const [pending] = await this.deps.db.select().from(schema.briefs).where(and(eq(schema.briefs.conversationId, c.id), eq(schema.briefs.state, "pending"), eq(schema.briefs.loopVersionId, version!.id)));
+    // Grilling may split one request into several Briefs: `index` picks which pending Brief, a new one past the end.
+    const pendingAll = await this.deps.db.select().from(schema.briefs).where(and(eq(schema.briefs.conversationId, c.id), eq(schema.briefs.state, "pending"))).orderBy(asc(schema.briefs.createdAt));
+    const index = typeof data.index === "number" ? data.index : null;
+    const pending = index !== null ? pendingAll[index] : pendingAll.find((b) => b.loopVersionId === version!.id);
     if (pending) await this.deps.db.update(schema.briefs).set(values).where(eq(schema.briefs.id, pending.id));
     else await this.deps.db.insert(schema.briefs).values({ ...values, conversationId: c.id, createdBy: c.memberId, state: "pending" });
     // Each Brief follows its Loop's Grilling: off goes straight to Review.

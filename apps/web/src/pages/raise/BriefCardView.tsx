@@ -5,7 +5,10 @@ import { api } from "../../api.js";
 import { missingForRaise, type BriefCard } from "./types.js";
 
 /** One Brief on Review: what it'll raise, editable, and Approve & raise; once raised, the live Run. */
-export function BriefCardView({ brief, onChange }: { brief: BriefCard; onChange: () => void }) {
+export function BriefCardView({ brief, pinned, onChange }: { brief: BriefCard; pinned: boolean; onChange: () => void }) {
+  const loops = useQuery({ queryKey: ["loops"], queryFn: () => api<{ loops: Array<{ id: string; name: string }> }>("/api/loops") });
+  const discard = useMutation({ mutationFn: () => api(`/api/briefs/${brief.id}/discard`, { method: "POST" }), onSuccess: onChange });
+  const changeLoop = useMutation({ mutationFn: (loopId: string) => api(`/api/briefs/${brief.id}/loop`, { method: "POST", body: { loopId } }), onSuccess: onChange });
   const workspaces = useQuery({ queryKey: ["workspaces"], queryFn: () => api<{ workspaces: Array<{ id: string; name: string; snapshot: { lastGood: unknown } }> }>("/api/workspaces") });
   const [draft, setDraft] = useState(brief);
   const [editing, setEditing] = useState(!brief.requestText.trim());
@@ -42,6 +45,18 @@ export function BriefCardView({ brief, onChange }: { brief: BriefCard; onChange:
         {brief.loop.name} v{brief.loop.version}
         {brief.loop.grilling === "required" && brief.sharpness === "needs answers" && <span className="pill Paused"> needs answers</span>}
       </div>
+      {editing && !pinned && (
+        <label className="small">
+          Loop{" "}
+          <select aria-label="Brief Loop" value={brief.loop.id} onChange={(e) => changeLoop.mutate(e.target.value)}>
+            {(loops.data?.loops ?? []).map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {editing ? (
         <textarea aria-label="Request" rows={4} value={draft.requestText} onChange={(e) => set({ requestText: e.target.value })} />
       ) : (
@@ -95,14 +110,15 @@ export function BriefCardView({ brief, onChange }: { brief: BriefCard; onChange:
       )}
       <div className="row">
         {editing ? <button onClick={() => save.mutate(draft)}>Save</button> : <button onClick={() => setEditing(true)}>Edit</button>}
+        <button onClick={() => discard.mutate()}>Discard</button>
         <button className="primary" disabled={missing.length > 0 || raise.isPending} onClick={() => raise.mutate()}>
           Approve &amp; raise
         </button>
         {missing.length > 0 && <span className="small muted">Fill {missing.join(", ")} to raise.</span>}
       </div>
-      {(raise.error ?? save.error) && (
+      {(raise.error ?? save.error ?? discard.error ?? changeLoop.error) && (
         <p role="alert" className="c-warn small">
-          {(raise.error ?? save.error)!.message}
+          {(raise.error ?? save.error ?? discard.error ?? changeLoop.error)!.message}
         </p>
       )}
     </article>

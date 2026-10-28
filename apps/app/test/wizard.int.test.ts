@@ -109,4 +109,59 @@ describe("Raise wizard", () => {
     expect(after.conversation.stage).toBe("review");
     expect(after.briefs[0]).toMatchObject({ loop: { name: "Do a task" }, requestText: expect.stringContaining("Rename the wiki") });
   });
+
+  it("stacks several Briefs, each raising its own Run linked to the Conversation", async () => {
+    const id = await create({ workspaceId: w.wsId });
+    const split = (index: number, text: string) => ({ submit: { kind: "brief_update", text: "Brief", data: JSON.stringify({ loop: "Write a note", requestText: text, inputs: { tone: "warm" }, index }) } });
+    await say(id, [split(0, "First note")]);
+    const v = await say(id, [split(1, "Second note")]);
+    expect(v.briefs.map((b) => b.requestText)).toEqual(["First note", "Second note"]);
+    expect((await post(`/api/conversations/${id}/review`)).statusCode).toBe(204);
+    const res = await post(`/api/conversations/${id}/raise-all`);
+    const results = res.json().results as Array<{ runId?: string; error?: string }>;
+    expect(results.map((r) => Boolean(r.runId))).toEqual([true, true]);
+    const runs = (await w.h.pool.query("select conversation_id from runs where id = any($1)", [results.map((r) => r.runId)])).rows;
+    expect(runs).toEqual([{ conversation_id: id }, { conversation_id: id }]);
+    expect((await view(id)).conversation.stage).toBe("done");
+  });
+
+  it("discards a Brief, and changing its Loop keeps text and decisions, maps inputs, and a required Loop goes back to Questions", async () => {
+    const required = await w.createLoop("Ask first", { grilling: "required", inputs: [{ name: "request", type: "string", required: true }, { name: "tone", type: "string" }, { name: "audience", type: "string", required: true }], steps: [{ id: "a", prompt: "A.", proof: [{ command: "true" }] }] });
+    const id = await create({ workspaceId: w.wsId });
+    await say(id, [{ submit: { kind: "brief_update", text: "B", data: JSON.stringify({ loop: "Write a note", requestText: "Keep me", inputs: { tone: "warm", extra: "x" }, decisions: ["Short"], index: 0 }) } }]);
+    await say(id, [{ submit: { kind: "brief_update", text: "B", data: JSON.stringify({ loop: "Write a note", requestText: "Drop me", inputs: { tone: "cold" }, index: 1 }) } }]);
+    await post(`/api/conversations/${id}/review`);
+    const [keep, drop] = (await view(id)).briefs;
+    expect((await post(`/api/briefs/${drop!.id}/discard`)).statusCode).toBe(204);
+    const changed = await post(`/api/briefs/${keep!.id}/loop`, { loopId: required });
+    expect(changed.json()).toEqual({ backToQuestions: true });
+    const v = await view(id);
+    expect(v.conversation.stage).toBe("questions");
+    expect(v.briefs.map((b) => b.state)).toEqual(["pending", "discarded"]);
+    expect(v.briefs[0]).toMatchObject({ requestText: "Keep me", decisions: ["Short"], inputs: { request: "Keep me", tone: "warm" }, sharpness: "needs answers", loop: { name: "Ask first" } });
+    expect((v.briefs[0] as unknown as { inputs: Record<string, unknown> }).inputs.extra).toBeUndefined();
+  });
+
+  it("keeps pending Briefs when the Member leaves, and reopening resumes the stage and session", async () => {
+    const id = await create({ workspaceId: w.wsId });
+    const first = await say(id, [briefUpdate("Write a note", "Come back to me")]);
+    await post(`/api/conversations/${id}/review`);
+    expect(await w.h.deps.grilling.stopIdle(new Date(Date.now() + 20 * 60_000))).toBeGreaterThanOrEqual(1);
+    const back = await view(id);
+    expect(back.conversation).toMatchObject({ stage: "review", containerId: null });
+    expect(back.briefs.map((b) => b.state)).toEqual(["pending"]);
+    const drafts = (await w.h.app.inject({ method: "GET", url: "/api/conversations?drafts=true", ...as(w.owner) })).json().conversations as Array<{ id: string }>;
+    expect(drafts.map((c) => c.id)).toContain(id);
+    const resumed = await say(id, [{ submit: { kind: "question", text: "Anything else?" } }]);
+    expect((resumed as unknown as { conversation: { sessionId: string } }).conversation.sessionId).toBe((first as unknown as { conversation: { sessionId: string } }).conversation.sessionId);
+  });
+
+  it("leaves finished Conversations out of Drafts", async () => {
+    const id = await create({ pinnedLoopId: offLoop, workspaceId: w.wsId });
+    const [brief] = (await view(id)).briefs;
+    await w.h.app.inject({ method: "PATCH", url: `/api/briefs/${brief!.id}`, ...as(w.owner), payload: { requestText: "Done soon" } });
+    await post(`/api/briefs/${brief!.id}/raise`);
+    const drafts = (await w.h.app.inject({ method: "GET", url: "/api/conversations?drafts=true", ...as(w.owner) })).json().conversations as Array<{ id: string }>;
+    expect(drafts.map((c) => c.id)).not.toContain(id);
+  });
 });

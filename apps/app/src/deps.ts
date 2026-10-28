@@ -13,6 +13,7 @@ import { SecretsStore } from "./secrets/store.js";
 import { SnapshotBuilder } from "./workspaces/builder.js";
 import { Gateway } from "./gateway/gateway.js";
 import { DbEventSink } from "./gateway/sink.js";
+import { GrillingService } from "./grilling/service.js";
 import { registerRunControl } from "./runs/control.js";
 import { registerGatedActions } from "./runs/gated.js";
 import { registerJudges } from "./runs/judges.js";
@@ -50,7 +51,7 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
     runSecrets,
     gateway: new Gateway(
       tokens,
-      new DbEventSink(db, config.dataDir, async (owner) => (owner.kind === "run" ? runSecrets.values(owner.id) : [])),
+      new DbEventSink(db, config.dataDir, async (owner) => (owner.kind === "run" ? runSecrets.values(owner.id) : owner.kind === "grilling" ? Object.values(await runSecrets.env(owner)) : [])),
       (owner) => runSecrets.env(owner),
     ),
     runEvents: new RunEventHub(pool),
@@ -68,5 +69,8 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
   deps.steering = registerSteering(deps, deps.engine);
   deps.runControl = registerRunControl(deps, deps.engine);
   registerSetupRepair(deps, deps.engine);
+  deps.grilling = new GrillingService(deps);
+  deps.grilling.attach();
+  deps.engine.workers.push(() => deps.grilling.startWorkers());
   return deps;
 }

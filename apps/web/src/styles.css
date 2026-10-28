@@ -104,3 +104,10 @@ a.loop-tile:hover { border-color: var(--accent); }
 .meter .fill.near { background: var(--warn); }
 .meter .fill.full { background: var(--bad); }
 .note { border-left: 3px solid var(--accent-soft); padding: 2px 8px; margin: 4px 0; }
+.chat-log { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; max-width: 760px; }
+.chat-msg { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); max-width: 640px; }
+.chat-msg.member { align-self: flex-end; background: var(--accent-soft); }
+.chat-note { align-self: center; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chip { border-radius: 99px; padding: 2px 10px; font-size: 12px; }
+.chat textarea { flex: 1; min-width: 0; }

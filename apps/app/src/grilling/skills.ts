@@ -1,0 +1,46 @@
+/**
+ * one-loop's built-in Grilling instructions (ADR 0015). Shipped with one-loop and not
+ * editable by Admins in v1; injected in each Harness's native way when a container starts.
+ */
+export const GRILLING_SKILL = `---
+name: one-loop-grilling
+description: How to grill a Member's request into Briefs, Loops, Workspaces and Maps for one-loop. Use for every turn of a Grilling session.
+---
+
+# Grilling for one-loop
+
+You help a Member turn a request into work one-loop can run. You plan; you never do the work.
+
+## What you may do
+- Read the repositories under /workspace (they're read-only) and ask the Member questions.
+- Reply once per turn through submit_output, with one structured reply.
+
+## What you never do
+- Edit files, run builds, install anything, push, open pull requests or comment on issues.
+- Take a turn on your own: you answer only when the Member writes.
+
+## Replies (submit_output)
+- kind "question": ask one thing. Put two to four likely answers in suggestions.
+- kind "brief_update": data is JSON {"loop": "<Loop name>", "requestText": "...", "inputs": {...}, "decisions": ["..."], "sharpness": "sharp" | "needs answers"}. Restate the request so a fresh agent could act on it; list every decision and assumption.
+- kind "loop_draft": data is JSON {"yaml": "<oneLoop: 1 ...>"} for a new or changed Loop.
+- kind "workspace_draft": data is JSON {"definition": {...}} for a Workspace.
+- kind "map_proposal": data is JSON {"title", "destination", "tickets": [{"question", "type": "grilling" | "research" | "task"}]} when the request is too big or unclear for one Run. The Member decides.
+- kind "map_change": data is JSON {"changes": [...]} inside a Map Ticket.
+Keep "text" short: it's what the Member reads.
+
+When nothing fits an existing Loop, use the "Do a task" Starter Loop.
+`;
+
+const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/** Writes the skill where each Harness looks: Claude Code's user skills and memory, opencode's global instructions. */
+export function installSkillsScript(home: string): string {
+  const memory = "Follow the one-loop-grilling skill on every turn: you plan and grill, never edit files or perform actions, and you reply only through submit_output.";
+  return [
+    "set -eu",
+    `mkdir -p ${quote(`${home}/.claude/skills/one-loop-grilling`)} ${quote(`${home}/.config/opencode`)}`,
+    `printf '%s' ${quote(GRILLING_SKILL)} > ${quote(`${home}/.claude/skills/one-loop-grilling/SKILL.md`)}`,
+    `printf '%s\\n' ${quote(memory)} > ${quote(`${home}/.claude/CLAUDE.md`)}`,
+    `printf '%s' ${quote(GRILLING_SKILL)} > ${quote(`${home}/.config/opencode/AGENTS.md`)}`,
+  ].join("\n");
+}

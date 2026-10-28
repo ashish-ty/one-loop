@@ -4,6 +4,8 @@ import { api, ApiError, setCsrfToken, type Me } from "./api.js";
 import { AdminLayout } from "./pages/admin/AdminLayout.js";
 import { Audit } from "./pages/admin/Audit.js";
 import { Capacity } from "./pages/admin/Capacity.js";
+import { ConversationPage } from "./pages/conversations/ConversationPage.js";
+import { ConversationsList } from "./pages/conversations/ConversationsList.js";
 import { RunsControl } from "./pages/admin/RunsControl.js";
 import { Harnesses } from "./pages/admin/Harnesses.js";
 import { Members } from "./pages/admin/Members.js";
@@ -64,6 +66,11 @@ function LoopRoute() {
   return <LoopPage key={id} id={id} />;
 }
 
+function ConversationRoute() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  return <ConversationPage key={id} id={id} />;
+}
+
 function WorkspaceRoute() {
   const { id } = useParams({ strict: false }) as { id: string };
   return <WorkspacePage key={id} id={id} />;
@@ -77,7 +84,8 @@ const routeTree = rootRoute.addChildren([
     createRoute({ getParentRoute: () => appRoute, path: "/runs/$id", component: RunRoute }),
     createRoute({ getParentRoute: () => appRoute, path: "/inbox", component: InboxPage }),
     createRoute({ getParentRoute: () => appRoute, path: "/runs", component: RunsList }),
-    page("/conversations", "Conversations"),
+    createRoute({ getParentRoute: () => appRoute, path: "/conversations", component: ConversationsList }),
+    createRoute({ getParentRoute: () => appRoute, path: "/conversations/$id", component: ConversationRoute }),
     page("/maps", "Maps"),
     createRoute({ getParentRoute: () => appRoute, path: "/loops", component: LoopsList }),
     createRoute({ getParentRoute: () => appRoute, path: "/loops/$id", component: LoopRoute }),

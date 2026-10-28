@@ -12,6 +12,7 @@ import type { ProxyMetrics } from "./proxy/proxy.js";
 import type { RunEngine } from "./runs/engine.js";
 import type { RunEventHub } from "./runs/live.js";
 import type { RunQueue } from "./runs/queue.js";
+import type { GrillingService } from "./grilling/service.js";
 import type { RunControl } from "./runs/control.js";
 import type { Steering } from "./runs/steering.js";
 import type { TokenStore } from "./tokens.js";
@@ -45,6 +46,7 @@ export interface AppDeps {
   inbox: InboxService;
   steering: Steering;
   runControl: RunControl;
+  grilling: GrillingService;
 }
 
 export function publicUrl(config: InstallConfig): string {

@@ -13,9 +13,9 @@ export const MODEL_PROVIDERS = ["anthropic", "openai", "openrouter", "bedrock", 
 
 const settingsPatch = z
   .object({
-    defaultHarness: z.enum(HARNESSES),
+    defaultHarness: z.enum([...HARNESSES, "fake"]),
     defaultModel: z.string().trim().min(1).max(200),
-    grillingHarness: z.enum(HARNESSES),
+    grillingHarness: z.enum([...HARNESSES, "fake"]),
     grillingModel: z.string().trim().min(1).max(200),
     grillingCostCapUsd: z.number().positive().max(1000),
     grillingTimeCapMinutes: z.number().int().min(1).max(24 * 60),
@@ -49,7 +49,9 @@ export async function harnessRoutes(app: FastifyInstance, deps: AppDeps): Promis
     };
   });
 
-  r.patch("/api/admin/harness/settings", { config: { access: "harness.manage" }, schema: { body: settingsPatch } }, async (req) => {
+  r.patch("/api/admin/harness/settings", { config: { access: "harness.manage" }, schema: { body: settingsPatch } }, async (req, reply) => {
+    // The fake agent exists only in test images.
+    if (!deps.config.testMode && (req.body.defaultHarness === "fake" || req.body.grillingHarness === "fake")) return fail(reply, 400, "unknown_harness", "No such Harness.");
     const before = settingsView(await getSettings(deps.db));
     const after = settingsView(await updateSettings(deps.db, req.body));
     const changed = Object.fromEntries(Object.entries(req.body).map(([k, v]) => [k, { from: before[k as keyof typeof before], to: v }]));

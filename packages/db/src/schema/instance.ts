@@ -26,4 +26,7 @@ export const instanceSettings = pgTable("instance_settings", {
   /** Admin default for maxRunningTime when a Loop sets none, in minutes. */
   defaultMaxRunningMinutes: integer("default_max_running_minutes").notNull().default(240),
   inboxExpiryDays: integer("inbox_expiry_days").notNull().default(7),
+  /** Conversations: whichever limit is hit first deletes the oldest idle one. */
+  conversationsPerMember: integer("conversations_per_member").notNull().default(50),
+  conversationIdleDays: integer("conversation_idle_days").notNull().default(90),
 });

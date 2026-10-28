@@ -23,10 +23,17 @@ export class RunSecrets {
     return run?.workspaceId ?? null;
   }
 
-  /** Env for the owner's Harness commands: a Run's Run secrets, by name. */
+  /** A Grilling Conversation's chosen Workspace, whose Run secrets it gets (never Setup secrets). */
+  private async conversationWorkspace(conversationId: string): Promise<string | null> {
+    if (!UUID.test(conversationId)) return null;
+    const [c] = await this.db.select({ workspaceId: schema.conversations.workspaceId }).from(schema.conversations).where(eq(schema.conversations.id, conversationId));
+    return c?.workspaceId ?? null;
+  }
+
+  /** Env for the owner's Harness commands: a Run's (or a Grilling session's) Run secrets, by name. */
   async env(owner: Owner): Promise<Record<string, string>> {
-    if (owner.kind !== "run") return {};
-    const ws = await this.workspaceOf(owner.id);
+    if (owner.kind !== "run" && owner.kind !== "grilling") return {};
+    const ws = owner.kind === "run" ? await this.workspaceOf(owner.id) : await this.conversationWorkspace(owner.id);
     if (!ws) return {};
     return Object.fromEntries((await this.secrets.revealAll("run_secret", ws)).map((s) => [s.name, s.value]));
   }

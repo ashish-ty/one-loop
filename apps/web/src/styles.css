@@ -97,6 +97,7 @@ a.loop-tile:hover { border-color: var(--accent); }
 .approve-line { border-top: 1px solid var(--line); padding: 8px 0; }
 .proposal { padding: 4px 0; }
 .preview-link { display: block; padding: 4px 0; }
+.cr-card a { font-weight: 600; }
 .meter .bar { height: 6px; background: #eee; border-radius: 99px; overflow: hidden; margin: 3px 0 6px; }
 .meter .fill { height: 100%; background: var(--accent); }
 .meter .fill.near { background: var(--warn); }

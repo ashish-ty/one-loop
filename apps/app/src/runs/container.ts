@@ -37,11 +37,13 @@ export async function runRepos(deps: AppDeps, workspaceId: string): Promise<RunR
   return rows;
 }
 
+export const repoRef = (repo: RunRepo["repo"]): RepoRef => ({ host: repo.host, externalId: repo.externalId, fullPath: repo.fullPath, defaultBranch: repo.defaultBranch, canPush: true, cloneUrl: repo.cloneUrl });
+
 /** The Run's git credential for one Repository: GitHub App token narrowed to it, or the Owner's GitLab token. */
 export async function runCredential(deps: AppDeps, run: RunRow, repo: RunRepo["repo"], access: "read" | "write"): Promise<GitCredential> {
   const provider = deps.providers[repo.host];
   if (!provider) throw new Error(`${repo.host} isn't configured`);
-  const ref: RepoRef = { host: repo.host, externalId: repo.externalId, fullPath: repo.fullPath, defaultBranch: repo.defaultBranch, canPush: true, cloneUrl: repo.cloneUrl };
+  const ref = repoRef(repo);
   const owner = repo.host === "gitlab" ? ((await deps.memberCredentials.get(run.ownerId)) ?? undefined) : undefined;
   if (repo.host === "gitlab" && !owner) throw new Error("The Run's Owner has no GitLab login to act with.");
   return provider.mintRunCredential({ repos: [ref], access, ttlSeconds: 3600, owner });

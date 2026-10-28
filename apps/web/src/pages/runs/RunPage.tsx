@@ -24,6 +24,18 @@ interface StepDef {
   proof?: Array<Record<string, unknown>>;
   repeat?: { until: string; maxPasses: number; steps: Array<{ id: string; title?: string; proof?: Array<Record<string, unknown>> }> };
 }
+interface ChangeRequestCard {
+  repo: string;
+  host: string;
+  number: number;
+  url: string;
+}
+
+/** PRs/MRs one-loop opened for the Run: the only view of its changes in v1. */
+function changeRequests(proposals: RunPageData["proposals"]): ChangeRequestCard[] {
+  return proposals.filter((p) => p.action === "open_change_request" && p.state === "performed").flatMap((p) => (p.result?.changeRequests ?? []) as ChangeRequestCard[]);
+}
+
 interface RunPageData {
   run: RunSummary & { outputs: Record<string, unknown>; errorMessage: string | null; isOwner: boolean; runningMs: number; runningSince: string | null };
   openItem: { id: string; kind: string; payload: Record<string, unknown>; expiresAt: string | null } | null;
@@ -142,6 +154,17 @@ export function RunPage({ id }: { id: string }) {
                   </div>
                 ))}
             </>
+          )}
+          {changeRequests(page.data.proposals).map((cr) => (
+            <div key={cr.url} className="cr-card">
+              <div className="sect">{cr.host === "gitlab" ? "Merge request" : "Pull request"}</div>
+              <a href={cr.url} target="_blank" rel="noreferrer">
+                {cr.repo} #{cr.number} ↗
+              </a>
+            </div>
+          ))}
+          {page.data.proposals.some((p) => p.state === "failed") && (
+            <p className="c-warn small">{page.data.proposals.filter((p) => p.state === "failed").map((p) => String(p.result?.error ?? "A Gated action failed.")).join(" ")}</p>
           )}
           {page.data.previews.length > 0 && (
             <>

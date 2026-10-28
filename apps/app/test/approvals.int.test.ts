@@ -57,7 +57,7 @@ describe("approve items", () => {
     expect(feedback).toContain("Plan misses the tests");
   });
 
-  it("approving every line passes the Proof, leaving the Proposals approved for one-loop to perform", async () => {
+  it("approving every line passes the Proof, and one-loop then performs its Proposals", async () => {
     const runId = await w.raise(loopId, "Plan it again");
     const paused = await w.waitFor(runId, ["paused"]);
     const lines = paused.openItem!.payload.lines as Array<{ id: string }>;
@@ -65,7 +65,7 @@ describe("approve items", () => {
     expect((await answer(paused.openItem!.id, { decisions })).statusCode).toBe(200);
     const done = await w.waitFor(runId, ["done", "failed"]);
     expect(done.run.state).toBe("done");
-    expect((done.proposals as Array<{ state: string }>).map((p) => p.state)).toEqual(["approved", "approved"]);
+    expect((done.proposals as Array<{ state: string }>).map((p) => p.state)).toEqual(["performed", "performed"]);
     expect(done.passes[0]!.proofs.map((p) => [p.kind, p.ok])).toEqual([["schema", true], ["approval", true]]);
   });
 });

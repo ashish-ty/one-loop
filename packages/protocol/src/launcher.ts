@@ -100,6 +100,10 @@ const repoDir = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/, "must be a
 const branchName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/).refine((b) => !b.includes("..") && !b.endsWith(".lock") && !b.endsWith("/"), "not a safe branch name");
 
 /** One git operation in a one-shot helper container (ADR 0020). The token goes to that process only. */
+/** What git accepts in an identity: a self-hosted GitLab's noreply address may end in an IP. */
+const gitName = z.string().min(1).max(200).regex(/^[^\n<>]+$/, "no newlines or angle brackets");
+const gitEmail = z.string().max(254).regex(/^[^\s<>@]+@[^\s<>@]+$/, "must be an email address");
+
 export const gitOpSchema = z
   .object({
     owner: ownerSchema,
@@ -119,7 +123,7 @@ export const gitOpSchema = z
       )
       .min(1)
       .max(20),
-    identity: z.object({ authorName: z.string().min(1).max(200), authorEmail: z.string().email(), committerName: z.string().min(1).max(200), committerEmail: z.string().email() }).optional(),
+    identity: z.object({ authorName: gitName, authorEmail: gitEmail, committerName: gitName, committerEmail: gitEmail }).optional(),
     credential: z.object({ username: z.string().min(1).max(100).regex(/^\S+$/), token: z.string().min(1).max(4096).regex(/^\S+$/) }),
     timeoutSec: z.number().int().min(10).max(3600).default(600),
   })

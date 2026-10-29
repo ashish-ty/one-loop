@@ -8,6 +8,7 @@ import { QUEUES } from "../jobs.js";
 import { redact } from "../redact.js";
 import { GrillingCapacityError, grillingOwner, removeGrillingVolumes, startGrillingContainer, stopGrillingContainer } from "./container.js";
 import { briefsView } from "./briefs.js";
+import { checkWorkspaceDraft, draftRepos, failedBuildLog, sameRepos } from "./workspace-drafts.js";
 import { parseReply, REPLY_FIELDS } from "./replies.js";
 
 type ConversationRow = typeof schema.conversations.$inferSelect;
@@ -193,7 +194,7 @@ export class GrillingService {
   }
 
   /** The Member writes; that, and only that, gives Grilling a turn. */
-  async send(id: string, member: Member, text: string, opts: { draft?: unknown } = {}): Promise<void> {
+  async send(id: string, member: Member, text: string, opts: { draft?: unknown; attachBuildLog?: boolean } = {}): Promise<void> {
     const c = await this.mine(id, member);
     if (c.kind === "loop_builder" && c.pinnedLoopId && (await this.loopOf(c.pinnedLoopId))?.loop.home === "starter") {
       throw new GrillingError(409, "starter", "Starter Loops are read-only. Copy it to edit, and Grilling can change your copy.");
@@ -207,14 +208,20 @@ export class GrillingService {
       .returning();
     if (!claimed.length) throw new GrillingError(409, "busy", "Grilling is still answering.");
     await this.note(id, "member", "text", text);
-    const conv = claimed[0]!;
-    void this.serial(id, () => this.turn(conv, text, opts.draft));
+    let conv = claimed[0]!;
+    // The Workspace editor's draft Repositories are what Grilling reads; a change restarts its container.
+    const repos = c.kind === "workspace_editor" ? draftRepos(opts.draft) : null;
+    const reposChanged = repos !== null && !sameRepos(repos, c.repos);
+    if (reposChanged) [conv] = await this.deps.db.update(schema.conversations).set({ repos }).where(eq(schema.conversations.id, id)).returning() as [ConversationRow];
+    const buildLog = opts.attachBuildLog && c.workspaceId ? await failedBuildLog(this.deps, c.workspaceId) : null;
+    void this.serial(id, () => this.turn(conv, text, { draft: opts.draft, reposChanged, buildLog }));
   }
 
-  /** The builder's draft as Grilling should see it: YAML when it parses, JSON otherwise. */
-  private draftText(draft: unknown): string {
+  /** The editor's draft as Grilling should see it: a Loop as YAML when it parses, else JSON. */
+  private draftSection(kind: string, draft: unknown): string {
+    if (kind === "workspace_editor") return `# The Workspace draft now\n\`\`\`json\n${JSON.stringify(draft, null, 2)}\n\`\`\``;
     const parsed = loopDefinitionSchema.safeParse(draft);
-    return parsed.success ? exportLoopYaml(parsed.data) : JSON.stringify(draft, null, 2);
+    return `# The Loop draft now\n\`\`\`yaml\n${parsed.success ? exportLoopYaml(parsed.data) : JSON.stringify(draft, null, 2)}\`\`\``;
   }
 
   /** A Loop draft from Grilling, checked with the same validation as saving. */
@@ -230,13 +237,20 @@ export class GrillingService {
     return { yaml, definition, errors, warnings };
   }
 
-  private async turn(conv: ConversationRow, text: string, draft?: unknown): Promise<void> {
+  private async turn(conv: ConversationRow, text: string, extra: { draft?: unknown; reposChanged?: boolean; buildLog?: string | null } = {}): Promise<void> {
+    const { draft, reposChanged, buildLog } = extra;
     try {
+      if (reposChanged && conv.containerId) {
+        await stopGrillingContainer(this.deps, conv.id);
+        // Stopping marks it idle; this turn is still under way.
+        await this.deps.db.update(schema.conversations).set({ status: "thinking", turnStartedAt: new Date() }).where(eq(schema.conversations.id, conv.id));
+        conv = { ...conv, containerId: null };
+      }
       const fresh = !conv.containerId;
-      if (fresh) await startGrillingContainer(this.deps, conv, { fresh: !conv.sessionId });
+      if (fresh) await startGrillingContainer(this.deps, conv);
       const s = await getSettings(this.deps.db);
       // A new session gets its bearings after the Member's words: where it is, the catalog, the chat so far.
-      const said = draft === undefined ? text : `${text}\n\n# The Loop draft now\n\`\`\`yaml\n${this.draftText(draft)}\`\`\``;
+      const said = [text, draft === undefined ? "" : this.draftSection(conv.kind, draft), buildLog ?? ""].filter(Boolean).join("\n\n");
       const prompt = conv.sessionId ? said : `# The Member\n${said}\n\n${await this.context(conv)}`;
       const turn: TurnSpec = {
         turnId: `${conv.id}.${conv.turnSeq}`,
@@ -323,7 +337,7 @@ export class GrillingService {
     this.chunks.delete(id);
     if (t.stopReason !== "cancelled" && !t.error) {
       const reply = parseReply(t.output, fallback);
-      const data = reply.kind === "loop_draft" && reply.data ? await this.checkDraft(reply.data) : reply.data;
+      const data = reply.kind === "loop_draft" && reply.data ? await this.checkDraft(reply.data) : reply.kind === "workspace_draft" && reply.data ? await checkWorkspaceDraft(this.deps, reply.data) : reply.data;
       await this.note(id, "grilling", reply.kind, redact(reply.text, secrets), data ? (JSON.parse(redact(JSON.stringify(data), secrets)) as Record<string, unknown>) : null);
       if (reply.problem) await this.note(id, "system", "error", `Grilling's reply was malformed (${reply.problem}); showing its text.`);
       if (reply.kind === "brief_update" && reply.data) await this.upsertBrief(c, reply.data);

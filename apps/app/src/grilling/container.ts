@@ -1,8 +1,8 @@
-import { eq, schema } from "@one-loop/db";
+import { eq, inArray, schema } from "@one-loop/db";
 import type { Owner } from "@one-loop/protocol";
 import { gatewayUrl, type AppDeps } from "../context.js";
 import { getSettings } from "../instance/settings.js";
-import { repoRef, runRepos } from "../runs/container.js";
+import { repoRef, runRepos, type RunRepo } from "../runs/container.js";
 import { installSkillsScript } from "./skills.js";
 
 type ConversationRow = typeof schema.conversations.$inferSelect;
@@ -25,14 +25,26 @@ export function grillingNames(conversationId: string) {
 
 export class GrillingCapacityError extends Error {}
 
+/** A Workspace editor's draft Repositories, else the chosen Workspace's. */
+async function reposFor(deps: AppDeps, conv: ConversationRow): Promise<RunRepo[]> {
+  if (conv.repos?.length) {
+    const rows = await deps.db.select().from(schema.repositories).where(inArray(schema.repositories.id, conv.repos.map((r) => r.repositoryId)));
+    return conv.repos.flatMap((r) => {
+      const repo = rows.find((x) => x.id === r.repositoryId);
+      return repo ? [{ repo, dir: r.dir }] : [];
+    });
+  }
+  return conv.workspaceId ? runRepos(deps, conv.workspaceId) : [];
+}
+
 /** Clones the chosen Workspace's repos into the checkout volume with a read credential the container never sees. */
 async function cloneRepos(deps: AppDeps, conv: ConversationRow): Promise<string> {
   const names = grillingNames(conv.id);
   await deps.launcher.removeVolume(names.checkout).catch(() => undefined);
   await deps.launcher.ensureVolume(names.checkout, grillingOwner(conv.id));
-  if (!conv.workspaceId) return "";
+  const repos = await reposFor(deps, conv);
   let logs = "";
-  for (const { repo, dir } of await runRepos(deps, conv.workspaceId)) {
+  for (const { repo, dir } of repos) {
     const provider = deps.providers[repo.host];
     if (!provider) continue;
     const owner = repo.host === "gitlab" ? ((await deps.memberCredentials.get(conv.memberId)) ?? undefined) : undefined;
@@ -60,13 +72,14 @@ async function cloneRepos(deps: AppDeps, conv: ConversationRow): Promise<string>
  * Starts a Conversation's Grilling container: the runner and the Grilling Harness, the
  * Workspace's repos mounted read-only, its own proxy token, and one-loop's skill files.
  */
-export async function startGrillingContainer(deps: AppDeps, conv: ConversationRow, opts: { fresh: boolean }): Promise<string> {
+export async function startGrillingContainer(deps: AppDeps, conv: ConversationRow): Promise<string> {
   const owner = grillingOwner(conv.id);
   const names = grillingNames(conv.id);
   if (!(await deps.queue.reserveGrilling(conv.id, GRILLING_SIZE))) throw new GrillingCapacityError("Grilling is busy right now: every Grilling slot is in use. Try again in a minute.");
   const settings = await getSettings(deps.db);
   await deps.launcher.ensureNetwork(names.network, owner);
-  if (opts.fresh) await cloneRepos(deps, conv);
+  // The repos come fresh from their default branch each time the container starts.
+  await cloneRepos(deps, conv);
   await deps.tokens.revoke(owner, "all", "Grilling container restarted");
   const gatewayToken = await deps.tokens.issue(owner, "gateway");
   const proxyToken = await deps.tokens.issue(owner, "proxy", { providers: ["anthropic", "openai", "openrouter", "bedrock", "vertex"], models: null });

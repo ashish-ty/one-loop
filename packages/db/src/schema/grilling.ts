@@ -16,6 +16,8 @@ export const conversations = pgTable(
     title: text("title").notNull().default("New conversation"),
     pinnedLoopId: uuid("pinned_loop_id").references(() => loops.id),
     workspaceId: uuid("workspace_id").references(() => workspaces.id),
+    /** A Workspace editor's draft Repositories, checked out read-only before the Workspace exists. */
+    repos: jsonb("repos").$type<Array<{ repositoryId: string; dir: string }>>(),
     mapId: uuid("map_id"),
     harness: text("harness").notNull(),
     model: text("model"),

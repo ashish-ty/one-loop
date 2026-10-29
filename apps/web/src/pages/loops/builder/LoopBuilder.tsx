@@ -48,7 +48,7 @@ export function LoopBuilder({ id, conversationId: fromWizard = null }: { id: str
   }, [wizardDraft.data, fromWizard]);
   const current = useRef<LoopDraft | null>(draft);
   current.current = draft;
-  const fromGrilling = useCallback((next: LoopDraft) => {
+  const fromGrilling = useCallback((next: LoopDraft, _data: Record<string, unknown>) => {
     setChanged(changedStations(current.current, next));
     setDraft(next);
     setDirty(true);
@@ -175,7 +175,17 @@ export function LoopBuilder({ id, conversationId: fromWizard = null }: { id: str
       )}
       {fromWizard && <p className="small muted">Editing Grilling's draft from your Raise. Saving returns you there, with the Brief on the saved version.</p>}
       <Track draft={draft} errors={errors} changed={changed} readOnly={starter} onStep={(path) => setOpen({ kind: "step", path })} onLoop={() => setOpen({ kind: "loop" })} onRepeat={(at) => setOpen({ kind: "repeat", at })} onInsert={(at) => change(insertStep(draft, at))} />
-      <GrillingPanel conversationId={conversationId} loopId={loop?.id ?? null} loopName={draft.name} readOnly={starter} draft={draft} onConversation={setConversationId} onDraft={fromGrilling} />
+      <GrillingPanel
+        conversationId={conversationId}
+        create={{ kind: "loop_builder", title: `Builder: ${draft.name}`, pinnedLoopId: loop?.id ?? null }}
+        draftKind="loop_draft"
+        readOnly={starter}
+        readOnlyText="Starter Loops are read-only. Copy to edit, and Grilling can change your copy."
+        placeholder={loop ? "Ask for a change, like “add a deploy to qa before the PR”." : "Describe the Loop you want; Grilling asks one question at a time and drafts it."}
+        draft={draft}
+        onConversation={setConversationId}
+        onDraft={fromGrilling}
+      />
 
       {open?.kind === "step" && (
         <StepForm

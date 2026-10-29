@@ -31,10 +31,10 @@ export async function conversationRoutes(app: FastifyInstance, deps: AppDeps): P
 
   r.get("/api/conversations/:id", { config: { access: "grilling.use" }, schema: { params: idParams } }, (req, reply) => handle(reply, () => g.get(req.params.id, member(req))));
 
-  r.post("/api/conversations/:id/messages", { config: { access: "grilling.use" }, schema: { params: idParams, body: z.object({ text: z.string().trim().min(1).max(20_000), draft: z.unknown().optional() }) } }, (req, reply) =>
+  r.post("/api/conversations/:id/messages", { config: { access: "grilling.use" }, schema: { params: idParams, body: z.object({ text: z.string().trim().min(1).max(20_000), draft: z.unknown().optional(), attachBuildLog: z.boolean().optional() }) } }, (req, reply) =>
     handle(reply, async () => {
-      // From the builder, the current draft goes with the Member's words.
-      await g.send(req.params.id, member(req), req.body.text, { draft: req.body.draft });
+      // From an editor, the current draft (and, after a failed build, its scrubbed log) goes with the Member's words.
+      await g.send(req.params.id, member(req), req.body.text, { draft: req.body.draft, attachBuildLog: req.body.attachBuildLog });
       return reply.code(202).send({ ok: true });
     }),
   );

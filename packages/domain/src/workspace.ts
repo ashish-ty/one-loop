@@ -53,6 +53,8 @@ function duplicates(values: string[]): string[] {
 }
 
 /** Save rules for a Workspace. Returns a sentence per problem; empty means it can be saved. */
+const DOCKER = /(^|[\s;&|(])(docker(-compose)?|podman)\s+[a-z]/;
+
 export function validateWorkspace(w: WorkspaceInput, capacity: Capacity): string[] {
   const problems: string[] = [];
   if (w.repositories.length === 0) problems.push("A Workspace needs at least one Repository.");
@@ -62,6 +64,9 @@ export function validateWorkspace(w: WorkspaceInput, capacity: Capacity): string
   for (const d of duplicates((w.ports ?? []).map((p) => p.name))) problems.push(`The port name "${d}" is used twice.`);
   for (const d of duplicates((w.services ?? []).map((s) => s.name))) problems.push(`The Service name "${d}" is used twice.`);
   if (w.checkCommand !== null && w.checkCommand !== undefined && w.checkCommand.trim() === "") problems.push("The Check command is empty; remove it or write one.");
+  // Run containers have no Docker; databases and the like are Services (ADR 0008).
+  const commands = [...(w.setupSteps ?? []), ...(w.startSteps ?? []), w.checkCommand ?? ""];
+  if (commands.some((c) => DOCKER.test(c))) problems.push("Docker doesn't run inside a Run: start databases and the like as Services instead.");
   if (w.cpus > capacity.cpus) problems.push(`${w.cpus} CPUs is more than the ${capacity.cpus} allocatable for Runs.`);
   if (w.memoryMb > capacity.memoryMb) problems.push(`${w.memoryMb} MB of memory is more than the ${capacity.memoryMb} MB allocatable for Runs.`);
   return problems;

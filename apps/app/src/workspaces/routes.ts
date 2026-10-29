@@ -101,6 +101,13 @@ export async function workspaceRoutes(app: FastifyInstance, deps: AppDeps): Prom
     return { id: wsId, rebuilt };
   }
 
+  // The editor's "N to fix": what Save would refuse, without saving.
+  r.post("/api/workspaces/validate", { config: { access: "workspace.edit" }, schema: { body: z.object({ definition: z.unknown() }) } }, async (req) => {
+    const parsed = workspaceInputSchema.safeParse(req.body.definition);
+    if (!parsed.success) return { problems: parsed.error.issues.map((i) => `${i.path.join(".") || "Workspace"}: ${i.message}`) };
+    return { problems: await check(parsed.data) };
+  });
+
   r.get("/api/workspaces", { config: { access: "member" } }, async () => {
     const rows = await db.select().from(schema.workspaces).orderBy(schema.workspaces.name);
     return { workspaces: await Promise.all(rows.map((w) => workspaceView(db, w))) };

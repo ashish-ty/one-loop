@@ -71,3 +71,13 @@ describe("serviceDataPath", () => {
     expect(serviceDataPath({ image: "postgres:16", dataPath: "/pg" })).toBe("/pg");
   });
 });
+
+describe("Docker inside a Run", () => {
+  it.each(["docker compose up -d", "docker run postgres", "cd app && docker-compose up", "podman run x"])("refuses %s", (cmd) => {
+    expect(problems({ setupSteps: [cmd] }).join(" ")).toMatch(/Docker doesn't run inside a Run/);
+  });
+
+  it("allows commands that only mention docker", () => {
+    expect(problems({ setupSteps: ["cat docker-notes.md", "pnpm run dockerize-docs"], checkCommand: "test -f Dockerfile" })).toEqual([]);
+  });
+});

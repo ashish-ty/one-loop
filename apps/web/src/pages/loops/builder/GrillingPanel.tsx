@@ -3,21 +3,25 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../../api.js";
 import { MessageView } from "../../conversations/MessageView.js";
 import type { ConversationView } from "../../conversations/types.js";
-import type { LoopDraft } from "./draft.js";
-
-interface Props {
-  /** The Conversation to use, when the builder came from the wizard; else one is made on the first message. */
+interface Props<D> {
+  /** The Conversation to use, when given; else one is made on the first message. */
   conversationId: string | null;
-  loopId: string | null;
-  loopName: string;
+  /** How to make that Conversation: its kind, title and links. */
+  create: Record<string, unknown>;
+  /** The reply kind that carries a draft for this editor. */
+  draftKind: "loop_draft" | "workspace_draft";
   readOnly: boolean;
-  draft: LoopDraft;
+  readOnlyText?: string;
+  placeholder: string;
+  draft: D;
+  /** Extra fields for the next message, like a failed build's log. */
+  extras?: () => Record<string, unknown>;
   onConversation: (id: string) => void;
-  onDraft: (d: LoopDraft) => void;
+  onDraft: (d: D, data: Record<string, unknown>) => void;
 }
 
-/** Grilling fills the builder: it asks one question at a time, or takes change requests, and writes drafts. */
-export function GrillingPanel({ conversationId, loopId, loopName, readOnly, draft, onConversation, onDraft }: Props) {
+/** Grilling fills an editor: it asks one question at a time, or takes change requests, and writes drafts. */
+export function GrillingPanel<D>({ conversationId, create, draftKind, readOnly, readOnlyText, placeholder, draft, extras, onConversation, onDraft }: Props<D>) {
   const qc = useQueryClient();
   const [text, setText] = useState("");
   const applied = useRef<Set<string>>(new Set());
@@ -38,7 +42,7 @@ export function GrillingPanel({ conversationId, loopId, loopName, readOnly, draf
   // Drafts already in the transcript when the page opens were applied before; only new ones change the draft.
   useEffect(() => {
     if (!conv.data) return;
-    const drafts = conv.data.messages.filter((m) => m.kind === "loop_draft");
+    const drafts = conv.data.messages.filter((m) => m.kind === draftKind);
     if (!seeded.current) {
       seeded.current = true;
       for (const m of drafts) applied.current.add(m.id);
@@ -47,18 +51,18 @@ export function GrillingPanel({ conversationId, loopId, loopName, readOnly, draf
     for (const m of drafts) {
       if (applied.current.has(m.id)) continue;
       applied.current.add(m.id);
-      const def = (m.data as { definition?: LoopDraft } | null)?.definition;
-      if (def) onDraft(def);
+      const def = (m.data as { definition?: D } | null)?.definition;
+      if (def) onDraft(def, m.data ?? {});
     }
-  }, [conv.data, onDraft]);
+  }, [conv.data, onDraft, draftKind]);
   const send = useMutation({
     mutationFn: async (t: string) => {
       let id = conversationId;
       if (!id) {
-        id = (await api<{ conversation: { id: string } }>("/api/conversations", { method: "POST", body: { kind: "loop_builder", title: `Builder: ${loopName}`, pinnedLoopId: loopId } })).conversation.id;
+        id = (await api<{ conversation: { id: string } }>("/api/conversations", { method: "POST", body: create })).conversation.id;
         onConversation(id);
       }
-      await api(`/api/conversations/${id}/messages`, { method: "POST", body: { text: t, draft } });
+      await api(`/api/conversations/${id}/messages`, { method: "POST", body: { text: t, draft, ...extras?.() } });
       return id;
     },
     onSuccess: (id) => {
@@ -67,12 +71,12 @@ export function GrillingPanel({ conversationId, loopId, loopName, readOnly, draf
       void qc.invalidateQueries({ queryKey: ["conversations", id] });
     },
   });
-  if (readOnly) return <aside className="builder-grilling muted small">Starter Loops are read-only. Copy to edit, and Grilling can change your copy.</aside>;
+  if (readOnly) return <aside className="builder-grilling muted small">{readOnlyText}</aside>;
   const thinking = conv.data && conv.data.conversation.status !== "idle";
   return (
     <aside className="builder-grilling" aria-label="Grilling">
       <div className="chat-log" aria-label="Transcript">
-        {!conv.data?.messages.length && <p className="muted small">{loopId ? "Ask for a change, like “add a deploy to qa before the PR”." : "Describe the Loop you want; Grilling asks one question at a time and drafts it."}</p>}
+        {!conv.data?.messages.length && <p className="muted small">{placeholder}</p>}
         {conv.data?.messages.map((m) => (
           <MessageView key={m.id} m={m} onSuggest={(s) => send.mutate(s)} />
         ))}

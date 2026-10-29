@@ -15,6 +15,7 @@ import type { RunQueue } from "./runs/queue.js";
 import type { EnvironmentService } from "./environments/service.js";
 import type { GrillingService } from "./grilling/service.js";
 import type { RunControl } from "./runs/control.js";
+import type { Deploys } from "./runs/deploys.js";
 import type { Steering } from "./runs/steering.js";
 import type { TokenStore } from "./tokens.js";
 import type { SnapshotBuilder } from "./workspaces/builder.js";
@@ -49,6 +50,7 @@ export interface AppDeps {
   runControl: RunControl;
   grilling: GrillingService;
   environments: EnvironmentService;
+  deploys: Deploys;
   catalog: { lapse: (now?: Date) => Promise<number> };
 }
 

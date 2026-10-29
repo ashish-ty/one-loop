@@ -21,6 +21,7 @@ export const KIND_LABEL: Record<string, string> = {
   raise_budget: "Raise budget",
   stop_rule: "Stop rule hit",
   catalog_request: "Catalog request",
+  approve_deploy: "Approve deploy",
   run_done: "Run done",
   run_failed: "Run failed",
   run_cancelled: "Run cancelled",
@@ -200,6 +201,30 @@ function CatalogRequestForm({ item }: { item: InboxItem }) {
   );
 }
 
+/** A deploy asks the Owner first; the yes puts it in the Environment's queue. */
+function ApproveDeployForm({ item }: { item: InboxItem }) {
+  const { send, pending, error } = useAnswer(item.id);
+  const [note, setNote] = useState("");
+  return (
+    <div>
+      <p>
+        The step wants to deploy its commits to <b>{String(item.payload.environment)}</b>
+        {item.payload.note ? `: ${String(item.payload.note)}` : "."} Approving queues it; the Run waits its turn.
+      </p>
+      <div className="row">
+        <button className="primary" disabled={pending} onClick={() => send({ approve: true })}>
+          Approve deploy
+        </button>
+        <input aria-label="Turn-down note" placeholder="Why not (the agent's feedback)" value={note} onChange={(e) => setNote(e.target.value)} />
+        <button className="danger" disabled={pending || !note.trim()} onClick={() => send({ approve: false, note })}>
+          Turn down
+        </button>
+      </div>
+      {error && <p className="c-warn small">{error}</p>}
+    </div>
+  );
+}
+
 /** Extra forms per kind register here (Approve, Raise budget, Stop rule hit, Catalog request). */
 export const ITEM_FORMS: Record<string, (props: { item: InboxItem; useAnswer: typeof useAnswer }) => JSX.Element> = {
   answer: ({ item }) => <AnswerForm item={item} />,
@@ -207,6 +232,7 @@ export const ITEM_FORMS: Record<string, (props: { item: InboxItem; useAnswer: ty
   stop_rule: ({ item }) => <StopRuleForm item={item} />,
   raise_budget: ({ item }) => <RaiseBudgetForm item={item} />,
   catalog_request: ({ item }) => <CatalogRequestForm item={item} />,
+  approve_deploy: ({ item }) => <ApproveDeployForm item={item} />,
 };
 
 /** An Inbox item, answerable in place. The same card shows in the Inbox, on the Run page and on My work. */

@@ -101,6 +101,8 @@ export async function runRoutes(app: FastifyInstance, deps: AppDeps): Promise<vo
       // The open Inbox item is the Owner's alone to see and answer.
       meters,
       links: await runLinks(deps, row.run),
+      // "Waiting for qa (3rd)" while its deploy request queues.
+      waitingFor: row.run.state === "paused" && row.run.reason === "environment" ? await deps.deploys.waitingFor(row.run.id) : null,
       previews:
         row.run.state === "running"
           ? (await db.select().from(schema.portLeases).where(and(eq(schema.portLeases.ownerKind, "run"), eq(schema.portLeases.ownerId, row.run.id)))).map((l) => ({ name: l.name, url: previewUrl(deps, row.run.shortId, l.name) }))

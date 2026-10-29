@@ -12,6 +12,7 @@ export const QUEUES = {
   conversationRetention: "conversation-retention",
   catalogLapse: "catalog-lapse",
   envDeploy: "env-deploy",
+  leaseWatchdog: "lease-watchdog",
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

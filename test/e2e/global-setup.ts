@@ -56,7 +56,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     dataDir: join(dir, "data"),
     webRoot: join(root, "apps/web/dist"),
     firstAdmin: { host: "github", username: "first-admin" },
-    portPool: { from: 21000, to: 21099 },
+    portPool: { from: 21100, to: 21199 },
     github: { appId: gh.appId, appSlug: gh.appSlug, clientId: gh.clientId, clientSecretFile: join(dir, "gh-secret"), privateKeyFile: join(dir, "gh-key.pem"), apiUrl: gh.apiUrl, webUrl: gh.webUrl },
     gitlab: { baseUrl: fake.gitlab.config.baseUrl, clientId: fake.gitlab.config.clientId, clientSecretFile: join(dir, "gl-secret") },
     testMode: true,
@@ -75,6 +75,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   return async () => {
     app.kill("SIGTERM");
     launcher.kill("SIGTERM");
+    // Our labelled containers first (Compose helpers among them), so nothing starts more.
+    const ours = execFileSync("docker", ["ps", "-aq", "--filter", `label=one-loop.instance=${instanceId}`], { encoding: "utf8" }).split("\n").filter(Boolean);
+    if (ours.length) execFileSync("docker", ["rm", "-f", ...ours], { stdio: "ignore" });
     // Environments' Compose containers carry Compose's labels, not ours: find them by our networks.
     const networks = execFileSync("docker", ["network", "ls", "-q", "--filter", `label=one-loop.instance=${instanceId}`], { encoding: "utf8" }).split("\n").filter(Boolean);
     for (const n of networks) {

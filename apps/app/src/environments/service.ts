@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, schema } from "@one-loop/db";
+import { and, asc, desc, eq, inArray, isNull, schema } from "@one-loop/db";
 import { environmentInputSchema, sourceEnvName, validateEnvironment, type EnvironmentDef } from "@one-loop/domain";
 import type { GitCredential, RepoRef } from "@one-loop/git-providers";
 import type { Owner } from "@one-loop/protocol";
@@ -25,6 +25,20 @@ export class EnvironmentError extends Error {
   ) {
     super(message);
   }
+}
+
+/** A Run's checkout to deploy from: which of its Repositories sit in which directory. */
+export interface RunSource {
+  runId: string;
+  checkoutVolume: string;
+  repos: Array<{ repositoryId: string; dir: string }>;
+}
+
+export interface DeployOutcome {
+  ok: boolean;
+  error: string | null;
+  log: string;
+  commits: Array<{ repositoryId: string; dir: string; commit: string | null }>;
 }
 
 export const envOwner = (id: string): Owner => ({ kind: "env", id });
@@ -138,11 +152,37 @@ export class EnvironmentService {
     return false;
   }
 
-  /** Deploys the Baseline: the pinned compose file, each built Repository at its Baseline, then the health check. */
-  async deployBaseline(id: string): Promise<"baseline" | "failed"> {
+  /** Copies each Repository's committed HEAD from a Run's checkout into the source volume. */
+  private async copyFromRun(env: EnvRow, from: RunSource, pairs: Array<{ envDir: string; runDir: string }>, log: (t: string) => void): Promise<Map<string, string> | null> {
+    const q = (x: string) => `'${x.replace(/'/g, `'\\''`)}'`;
+    const script = pairs.map(({ envDir, runDir }) => `rm -rf /workspace/${q(envDir)} && mkdir -p /workspace/${q(envDir)} && git -c safe.directory='*' -C /run-checkout/${q(runDir)} archive --format=tar HEAD | tar -x -C /workspace/${q(envDir)} && echo "COMMIT ${envDir} $(git -c safe.directory='*' -C /run-checkout/${q(runDir)} rev-parse HEAD)"`).join(" && ");
+    const res = await this.deps.launcher.runOnce({
+      owner: envOwner(env.id),
+      role: "deploy-copy",
+      image: this.deps.config.runBaseImage,
+      entrypoint: ["sh", "-c"],
+      cmd: [script],
+      volumes: [
+        { name: envNames(env.id).source, mountPath: "/workspace" },
+        // The Run's commits, straight from its checkout volume: nothing is pushed.
+        { name: from.checkoutVolume, mountPath: "/run-checkout", readOnly: true },
+      ],
+      limits: { cpus: 1, memoryMb: 512 },
+      timeoutSec: 300,
+    });
+    log(`==> commits from the Run's checkout\n${res.logs}`);
+    if (res.exitCode !== 0) return null;
+    return new Map([...res.logs.matchAll(/^COMMIT (\S+) ([0-9a-f]{40})$/gm)].map((m) => [m[1]!, m[2]!]));
+  }
+
+  /**
+   * Builds and starts the Environment: the compose file from its pinned ref; each built Repository
+   * from the Run's checkout when the Run has it, else at its Baseline; then the health check.
+   */
+  async build(id: string, from: RunSource | null): Promise<DeployOutcome> {
     let env = await this.load(id);
-    // A pending change applies at this reset.
-    if (env.pendingDefinition) {
+    // A pending change applies at the next reset to Baseline.
+    if (!from && env.pendingDefinition) {
       [env] = (await this.deps.db.update(schema.environments).set({ definition: env.pendingDefinition, pendingDefinition: null }).where(eq(schema.environments.id, id)).returning()) as [EnvRow];
     }
     await this.deps.db.update(schema.environments).set({ state: "deploying", lastError: null }).where(eq(schema.environments.id, id));
@@ -152,11 +192,7 @@ export class EnvironmentService {
     const secrets = await this.deps.secrets.revealAll("environment_secret", id);
     let out = "";
     const log = (t: string) => void (out += redact(t, secrets.map((s) => s.value)));
-    const fail = async (message: string): Promise<"failed"> => {
-      log(`==> ${message}\n`);
-      await this.deps.db.update(schema.environments).set({ state: "failed", lastError: message, lastLog: out.slice(-LOG_LIMIT) }).where(eq(schema.environments.id, id));
-      return "failed";
-    };
+    const fail = (error: string): DeployOutcome => (log(`==> ${error}\n`), { ok: false, error, log: out.slice(-LOG_LIMIT), commits: [] });
     try {
       await this.deps.launcher.ensureNetwork(names.network, owner);
       await this.deps.launcher.composeDown({ owner, project: names.project, volume: names.source }).catch(() => undefined);
@@ -164,7 +200,14 @@ export class EnvironmentService {
       await this.deps.launcher.ensureVolume(names.source, owner);
       // The compose file only ever comes from the pinned ref, never a Run's checkout.
       if (!(await this.clone(env, def.composeRepositoryId, COMPOSE_DIR, def.composeRef, log))) return fail("Cloning the compose file's Repository failed.");
-      for (const r of def.repositories) if (!(await this.clone(env, r.repositoryId, r.dir, r.baseline, log))) return fail(`Cloning ${r.dir} at its Baseline ${r.baseline} failed.`);
+      const fromRun = new Map((from?.repos ?? []).map((r) => [r.repositoryId, r.dir]));
+      for (const r of def.repositories) {
+        if (fromRun.has(r.repositoryId)) continue;
+        if (!(await this.clone(env, r.repositoryId, r.dir, r.baseline, log))) return fail(`Cloning ${r.dir} at its Baseline ${r.baseline} failed.`);
+      }
+      const pairs = def.repositories.filter((r) => fromRun.has(r.repositoryId)).map((r) => ({ envDir: r.dir, runDir: fromRun.get(r.repositoryId)! }));
+      const commitsByDir = from && pairs.length ? await this.copyFromRun(env, from, pairs, log) : new Map<string, string>();
+      if (!commitsByDir) return fail("Copying the Run's commits failed.");
       const ports = await leasePorts(this.deps, owner, Array.from({ length: def.portCount }, (_, i) => ({ name: `port-${i + 1}`, port: i + 1 })));
       const env_ = {
         ...Object.fromEntries(secrets.map((s) => [s.name, s.value])),
@@ -175,16 +218,83 @@ export class EnvironmentService {
       log(`==> compose up\n${up.logs}`);
       if (!up.ok) return fail(up.problems.length ? `The compose file was refused: ${up.problems.join(" ")}` : "The deploy failed.");
       if (!(await this.healthy(env, log))) return fail(`The health check didn't pass within ${def.healthCheck.timeoutSec}s.`);
-      await this.deps.db.update(schema.environments).set({ state: "baseline", deployedAt: new Date(), lastLog: out.slice(-LOG_LIMIT) }).where(eq(schema.environments.id, id));
-      return "baseline";
+      const commits = def.repositories.map((r) => ({ repositoryId: r.repositoryId, dir: r.dir, commit: commitsByDir.get(r.dir) ?? null }));
+      return { ok: true, error: null, log: out.slice(-LOG_LIMIT), commits };
     } catch (error) {
       return fail(`The deploy failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
+  /** Deploys the Baseline, as on create, on change and after every release. */
+  async deployBaseline(id: string): Promise<"baseline" | "failed"> {
+    const res = await this.build(id, null);
+    await this.deps.db
+      .update(schema.environments)
+      .set(res.ok ? { state: "baseline", deployedAt: new Date(), lastLog: res.log } : { state: "failed", lastError: res.error, lastLog: res.log })
+      .where(eq(schema.environments.id, id));
+    return res.ok ? "baseline" : "failed";
+  }
+
+  private async holderView(id: string) {
+    const [row] = await this.deps.db
+      .select({ lease: schema.leases, run: schema.runs, owner: schema.members.displayName, version: schema.loopVersions.version, loop: schema.loops.name, request: schema.deployRequests })
+      .from(schema.leases)
+      .innerJoin(schema.runs, eq(schema.runs.id, schema.leases.runId))
+      .innerJoin(schema.members, eq(schema.members.id, schema.runs.ownerId))
+      .innerJoin(schema.loopVersions, eq(schema.loopVersions.id, schema.leases.loopVersionId))
+      .innerJoin(schema.loops, eq(schema.loops.id, schema.loopVersions.loopId))
+      .innerJoin(schema.deployRequests, eq(schema.deployRequests.id, schema.leases.requestId))
+      .where(and(eq(schema.leases.environmentId, id), isNull(schema.leases.endedAt)));
+    if (!row) return null;
+    const env = await this.load(id);
+    const used = row.lease.holdFromRunningMs === null ? 0 : row.run.runningMs + (row.run.runningSince ? Date.now() - row.run.runningSince.getTime() : 0) - row.lease.holdFromRunningMs;
+    return {
+      runId: row.run.id,
+      runShortId: row.run.shortId,
+      runTitle: row.run.title,
+      owner: row.owner,
+      loop: `${row.loop} v${row.version}`,
+      commits: row.request.commits,
+      holdLeftMs: Math.max(0, env.definition.maxHoldMinutes * 60_000 - used),
+      holdStarted: row.lease.holdFromRunningMs !== null,
+    };
+  }
+
+  private async queueView(id: string) {
+    const rows = await this.deps.db
+      .select({ request: schema.deployRequests, title: schema.runs.title, shortId: schema.runs.shortId })
+      .from(schema.deployRequests)
+      .innerJoin(schema.runs, eq(schema.runs.id, schema.deployRequests.runId))
+      .where(and(eq(schema.deployRequests.environmentId, id), eq(schema.deployRequests.state, "queued")))
+      .orderBy(asc(schema.deployRequests.approvedAt));
+    return rows.map((r, i) => ({ id: r.request.id, position: i + 1, runId: r.request.runId, runShortId: r.shortId, runTitle: r.title, approvedAt: r.request.approvedAt }));
+  }
+
+  private async recentLeases(id: string) {
+    const rows = await this.deps.db
+      .select({ lease: schema.leases, shortId: schema.runs.shortId, version: schema.loopVersions.version, loop: schema.loops.name })
+      .from(schema.leases)
+      .innerJoin(schema.runs, eq(schema.runs.id, schema.leases.runId))
+      .innerJoin(schema.loopVersions, eq(schema.loopVersions.id, schema.leases.loopVersionId))
+      .innerJoin(schema.loops, eq(schema.loops.id, schema.loopVersions.loopId))
+      .where(eq(schema.leases.environmentId, id))
+      .orderBy(desc(schema.leases.startedAt))
+      .limit(20);
+    return rows.map((r) => ({ runShortId: r.shortId, loop: `${r.loop} v${r.version}`, startedAt: r.lease.startedAt, endedAt: r.lease.endedAt, endReason: r.lease.endReason }));
+  }
+
   async list() {
     const rows = await this.deps.db.select().from(schema.environments).orderBy(schema.environments.name);
-    return rows.map((e) => ({ id: e.id, name: e.name, state: e.state, pendingChange: Boolean(e.pendingDefinition), holder: null, queueLength: 0 }));
+    const leases = await this.deps.db.select().from(schema.leases).where(isNull(schema.leases.endedAt));
+    const queued = await this.deps.db.select({ environmentId: schema.deployRequests.environmentId }).from(schema.deployRequests).where(eq(schema.deployRequests.state, "queued"));
+    return rows.map((e) => ({
+      id: e.id,
+      name: e.name,
+      state: e.state,
+      pendingChange: Boolean(e.pendingDefinition),
+      holder: leases.find((l) => l.environmentId === e.id)?.runId ?? null,
+      queueLength: queued.filter((q) => q.environmentId === e.id).length,
+    }));
   }
 
   /** The Environment page: every Member sees it; Admins also get the definition. */
@@ -207,8 +317,9 @@ export class EnvironmentService {
         deployedAt: env.deployedAt,
         ports: ports.map((p) => ({ name: p.name, hostPort: p.port })),
         allowList: loops,
-        holder: null,
-        queue: [],
+        holder: await this.holderView(id),
+        queue: await this.queueView(id),
+        recentLeases: await this.recentLeases(id),
         lastLog: admin ? env.lastLog : null,
         definition: admin ? { name: env.name, ...(env.pendingDefinition ?? env.definition) } : null,
       },

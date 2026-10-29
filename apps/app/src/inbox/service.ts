@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, inArray, isNotNull, lt, or, schema, sql, type Db } from "@one-loop/db";
 import type { Tx } from "../runs/events.js";
 
-export type NeedsYouKind = "approve" | "answer" | "raise_budget" | "stop_rule" | "catalog_request";
+export type NeedsYouKind = "approve" | "answer" | "raise_budget" | "stop_rule" | "catalog_request" | "approve_deploy";
 export type FyiKind = "run_done" | "run_failed" | "run_cancelled" | "expiry_warning" | "env_force_released" | "env_repaired" | "catalog_outcome";
 export type InboxRow = typeof schema.inboxItems.$inferSelect;
 

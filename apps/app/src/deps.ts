@@ -17,6 +17,7 @@ import { EnvironmentService } from "./environments/service.js";
 import { GrillingService } from "./grilling/service.js";
 import { registerCatalogRequests } from "./loops/catalog.js";
 import { registerRunControl } from "./runs/control.js";
+import { registerDeploys } from "./runs/deploys.js";
 import { registerGatedActions } from "./runs/gated.js";
 import { registerJudges } from "./runs/judges.js";
 import { registerSetupRepair } from "./runs/repair.js";
@@ -74,6 +75,7 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
   deps.catalog = registerCatalogRequests(deps);
   deps.environments = new EnvironmentService(deps);
   deps.engine.workers.push(() => deps.environments.startWorkers());
+  deps.deploys = registerDeploys(deps, deps.engine);
   deps.grilling = new GrillingService(deps);
   deps.grilling.attach();
   deps.engine.workers.push(() => deps.grilling.startWorkers());

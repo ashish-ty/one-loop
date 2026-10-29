@@ -71,7 +71,13 @@ async function startLauncher(instanceId: string): Promise<{ socket: string; stop
   return {
     socket,
     stop: async () => {
+      // Our labelled containers first (Compose helpers among them), so nothing starts more.
       await launcher.reconcile([], 0).catch(() => undefined);
+      // Environments' Compose containers carry Compose's labels, not ours: find them by our networks.
+      for (const n of await docker.listNetworks({ filters: { label: [`one-loop.instance=${instanceId}`] } })) {
+        for (const c of await docker.listContainers({ all: true, filters: { network: [n.Name] } })) await docker.getContainer(c.Id).remove({ force: true }).catch(() => undefined);
+        await docker.getNetwork(n.Id).remove().catch(() => undefined);
+      }
       for (const v of await launcher.listVolumes()) await launcher.removeVolume(v.name);
       for (const img of await docker.listImages({ filters: { label: [`one-loop.instance=${instanceId}`] } })) await docker.getImage(img.Id).remove({ force: true }).catch(() => undefined);
       await new Promise<void>((r) => server.close(() => r()));
@@ -95,7 +101,7 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}, optio
     databaseUrl: db.url,
     masterKeyFile: "/dev/null",
     firstAdmin: { host: "github", username: "first-admin" },
-    portPool: { from: 30000, to: 30099 },
+    portPool: { from: 30100, to: 30199 },
     github: { appId: fake.github.config.appId, appSlug: fake.github.config.appSlug, clientId: "x", clientSecretFile: "x", privateKeyFile: "x", apiUrl: fake.github.config.apiUrl, webUrl: fake.github.config.webUrl },
     gitlab: { baseUrl: fake.gitlab.config.baseUrl, clientId: "x", clientSecretFile: "x" },
     testMode: true,

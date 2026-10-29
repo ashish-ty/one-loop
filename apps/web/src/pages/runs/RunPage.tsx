@@ -44,6 +44,7 @@ interface RunPageData {
   notes: Note[];
   previews: Array<{ name: string; url: string }>;
   links: RunLinksData;
+  waitingFor: { environment: string; position: number; label: string } | null;
   proposals: Array<{ id: string; action: string; state: string; summary: string; result: Record<string, unknown> | null }>;
   brief: { requestText: string; decisions: string[]; inputs: Record<string, unknown> };
   definition: { steps: StepDef[]; stopRules?: { maxCostUsd?: number } };
@@ -129,7 +130,7 @@ export function RunPage({ id }: { id: string }) {
     <div className="run-page">
       <header className="run-head">
         <h1>
-          <span className="mono muted">{run.shortId}</span> {run.title} <span className={`pill ${pillClass(run.state)}`}>{stateLabel(run)}</span>
+          <span className="mono muted">{run.shortId}</span> {run.title} <span className={`pill ${pillClass(run.state)}`}>{page.data.waitingFor?.label ?? stateLabel(run)}</span>
         </h1>
         <div className="small muted">
           <Link to="/loops/$id" params={{ id: run.loopId }}>

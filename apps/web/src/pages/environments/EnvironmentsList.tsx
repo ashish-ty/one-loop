@@ -8,7 +8,7 @@ import { STATE_LABEL, type EnvState } from "./types.js";
 /** Every Environment: its state, who holds it, and its queue. */
 export function EnvironmentsList() {
   const me = useMe();
-  const list = useQuery({ queryKey: ["environments"], queryFn: () => api<{ environments: Array<{ id: string; name: string; state: EnvState; pendingChange: boolean; holder: null; queueLength: number }> }>("/api/environments"), refetchInterval: 5000 });
+  const list = useQuery({ queryKey: ["environments"], queryFn: () => api<{ environments: Array<{ id: string; name: string; state: EnvState; pendingChange: boolean; holder: string | null; queueLength: number }> }>("/api/environments"), refetchInterval: 5000 });
   const admin = me.data ? can(me.data.member.role, "environments.define") : false;
   return (
     <div className="screen">

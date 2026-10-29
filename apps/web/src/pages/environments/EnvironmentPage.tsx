@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { can } from "@one-loop/domain";
 import { api } from "../../api.js";
@@ -99,9 +99,45 @@ export function EnvironmentPage({ id }: { id: string | null }) {
       <div className="sect">Ports</div>
       <p className="small mono">{env.ports.map((p) => `${p.name}: 127.0.0.1:${p.hostPort}`).join(" · ") || "none"}</p>
       <div className="sect">Holder</div>
-      <p className="small muted">{env.holder ? "Held by a Run." : "Nobody holds it; it runs its Baseline."}</p>
+      {env.holder ? (
+        <p className="small">
+          <Link to="/runs/$id" params={{ id: env.holder.runId }}>
+            {env.holder.runShortId} {env.holder.runTitle}
+          </Link>{" "}
+          · {env.holder.owner} · {env.holder.loop} · {env.holder.commits.map((c) => `${c.dir} ${c.commit ? c.commit.slice(0, 8) : "(baseline)"}`).join(", ")} ·{" "}
+          {env.holder.holdStarted ? `${Math.ceil(env.holder.holdLeftMs / 60_000)} min of hold left` : "hold starts when the Run runs"}
+        </p>
+      ) : (
+        <p className="small muted">Nobody holds it; it runs its Baseline.</p>
+      )}
       <div className="sect">Queue</div>
-      <p className="small muted">{env.queue.length ? `${env.queue.length} waiting` : "Empty."}</p>
+      {env.queue.length ? (
+        <ol className="small">
+          {env.queue.map((q) => (
+            <li key={q.id}>
+              <Link to="/runs/$id" params={{ id: q.runId }}>
+                {q.runShortId} {q.runTitle}
+              </Link>{" "}
+              <span className="muted">approved {ago(q.approvedAt)}</span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="small muted">Empty.</p>
+      )}
+      <div className="sect">Recent Leases</div>
+      <table>
+        <tbody>
+          {env.recentLeases.map((l, i) => (
+            <tr key={i} className="small">
+              <td className="mono">{l.runShortId}</td>
+              <td>{l.loop}</td>
+              <td className="muted">{ago(l.startedAt)}</td>
+              <td className="muted">{l.endReason ? l.endReason.replace(/_/g, " ") : "holding"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
       <div className="sect">Allowed Loops</div>
       <p className="small">{env.allowList.map((l) => l.name).join(", ") || "None yet."}</p>
       {admin && env.definition && (

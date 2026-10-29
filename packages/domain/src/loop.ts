@@ -180,6 +180,10 @@ export function validateLoop(def: LoopDefinition, resolver: LoopResolver = defau
 
   for (const s of def.steps) {
     if (isRepeat(s) && !s.repeat.steps.some((x) => x.id === s.repeat.until)) errors.push(`A repeating run repeats until "${s.repeat.until}", which isn't one of its steps.`);
+    // A deploy's span is its step, or the repeating run around it: one Environment per span.
+    const steps = isRepeat(s) ? s.repeat.steps : [s];
+    const envs = new Set(steps.flatMap((x) => x.gated.flatMap((g) => (g.action === "deploy" ? [g.environment] : []))));
+    if (envs.size > 1) errors.push(`${isRepeat(s) ? `The repeating run until "${s.repeat.until}"` : `Step "${(s as Step).id}"`} deploys to ${[...envs].join(" and ")}; a span names one Environment.`);
   }
 
   const resumeChecked = new Set<RepeatBlock["repeat"]>();

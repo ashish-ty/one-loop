@@ -46,6 +46,18 @@ function describeEvent(e: RunEvent): { text: string; tone: "ok" | "bad" | "info"
       return { text: p.ok ? "Checked out the Run's branch" : "Checkout failed", tone: p.ok ? "info" : "bad" };
     case "start_steps":
       return { text: p.ok ? "Start steps passed" : "Start steps failed", tone: p.ok ? "info" : "bad" };
+    case "deploy_queued":
+      return { text: String(p.label ?? "Deploy queued"), tone: "info" };
+    case "deploy_started":
+      return { text: `Deploying to ${String(p.environment)}`, tone: "info" };
+    case "deploy_live":
+      return { text: `${String(p.environment)} is live: ${String(p.label ?? "")}`, tone: "ok" };
+    case "deploy_failed":
+      return { text: `Deploy to ${String(p.environment)} failed: ${String(p.error)}`, tone: "bad" };
+    case "lease_ended":
+      return { text: `Released the Environment (${String(p.reason).replace(/_/g, " ")})`, tone: "info" };
+    case "lease_hold_warning":
+      return { text: `The hold on ${String(p.environment)} ends in about ${String(p.leftMinutes)} min`, tone: "bad" };
     case "judge_started":
       return { text: `Judge ${Number(p.index ?? 0) + 1} started: ${String(p.criteria ?? "").split("\n")[0]}`, tone: "info" };
     case "judge_verdict": {

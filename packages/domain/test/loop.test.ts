@@ -156,3 +156,16 @@ describe("Starter Loop fields", () => {
     expect(() => readLoopYaml("oneLoop: 1\nsteps: []\n")).toThrow();
   });
 });
+
+describe("deploy spans", () => {
+  const deploy = (id: string, environment: string) => ({ id, prompt: "p", output: { a: "string" }, proof: [{ schema: true }], gated: [{ action: "deploy", environment, ask: true }] });
+  it("refuses a repeating run that deploys to two Environments", () => {
+    const def = loopDefinitionSchema.parse({ name: "Two envs", steps: [{ repeat: { until: "b", steps: [deploy("a", "qa"), deploy("b", "uat")] } }] });
+    expect(validateLoop(def).errors.join(" ")).toMatch(/deploys to qa and uat; a span names one Environment/);
+  });
+
+  it("allows separate steps to deploy to different Environments", () => {
+    const def = loopDefinitionSchema.parse({ name: "Two spans", steps: [deploy("a", "qa"), deploy("b", "uat")] });
+    expect(validateLoop(def).errors).toEqual([]);
+  });
+});

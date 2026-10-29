@@ -21,8 +21,9 @@ export interface EnvView {
   deployedAt: string | null;
   ports: Array<{ name: string; hostPort: number }>;
   allowList: Array<{ id: string; name: string }>;
-  holder: null;
-  queue: unknown[];
+  holder: { runId: string; runShortId: string; runTitle: string; owner: string; loop: string; commits: Array<{ dir: string; commit: string | null }>; holdLeftMs: number; holdStarted: boolean } | null;
+  queue: Array<{ id: string; position: number; runId: string; runShortId: string; runTitle: string; approvedAt: string }>;
+  recentLeases: Array<{ runShortId: string; loop: string; startedAt: string; endedAt: string | null; endReason: string | null }>;
   lastLog: string | null;
   definition: EnvDefinition | null;
 }

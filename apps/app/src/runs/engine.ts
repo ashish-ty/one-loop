@@ -76,6 +76,10 @@ export class RunEngine {
   readonly afterProofs: AfterProofs[] = [];
   /** Slices that need a say when a turn ends (Stop rules, interrupts). */
   readonly turnEndListeners: Array<(ctx: RunCtx, pass: PassRow, t: TurnEnded) => Promise<"handled" | "continue">> = [];
+  /** A Run is running again with its container up: join an Environment's network, start a hold clock. */
+  readonly startedListeners: Array<(ctx: RunCtx) => Promise<void>> = [];
+  /** A Run has ended, any way: release what it held. */
+  readonly endListeners: Array<(run: RunRow) => Promise<void>> = [];
   /** Asked before each turn is sent; one that handles it (pause-all) keeps the turn for later. */
   readonly beforeTurnListeners: Array<(ctx: RunCtx, pass: PassRow, prompt: string, resumeSessionId: string | null, side?: SideTurn) => Promise<"handled" | "continue">> = [];
   /** Stop rules decide what a failed Pass leads to. */
@@ -186,6 +190,7 @@ export class RunEngine {
       });
       if (!nowRunning) return this.teardown(run.id);
       const fresh = (await this.load(run.id))!;
+      for (const l of this.startedListeners) await l(fresh);
       if (repairLog !== null) return startSetupRepair(this.deps, this, fresh, repairLog);
       const resume = run.resume as ResumeAction | null;
       if (!resume || resume.kind === "advance") return this.advance(run.id);
@@ -457,6 +462,7 @@ export class RunEngine {
     });
     await this.deps.tokens.revoke(runOwner(run.id), "all", `Run ${state}`);
     await this.teardown(run.id);
+    for (const l of this.endListeners) await l({ ...run, state }).catch((e: unknown) => console.error("end listener failed", e));
   }
 
   /** Removes the Run's containers and network, keeping their logs on the data volume and the volumes for retention. */

@@ -43,7 +43,7 @@ describe("Environments", () => {
     envId = res.json().id;
     await w.h.app.inject({ method: "PUT", url: `/api/environments/${envId}/secrets/APP_SECRET`, ...as(w.admin), payload: { value: SECRET } });
     // The create's own deploy ran before the secret existed; redeploy with it.
-    await expect.poll(async () => (await state()).state, { timeout: 300_000, intervals: [1000] }).not.toBe("deploying");
+    await expect.poll(async () => (await state()).state, { timeout: 300_000, interval: 1000 }).not.toBe("deploying");
     const result = await w.h.deps.environments.deployBaseline(envId);
     const env = await state();
     expect(result, env.lastLog.slice(-2000)).toBe("baseline");

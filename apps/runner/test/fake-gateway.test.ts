@@ -80,8 +80,7 @@ describe("GatewayClient against a gateway", () => {
     c.onControl((p) => ({ echo: p.op }));
     c.emit("before-connect", {});
     c.start();
-    await new Promise((r) => setTimeout(r, 100));
-    expect(c.connected).toBe(true);
+    await expect.poll(() => c.connected).toBe(true);
     c.emit("after", {});
     await c.flush(2000);
     expect(g.received).toEqual([1, 2]);

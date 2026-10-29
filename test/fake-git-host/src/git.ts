@@ -23,6 +23,25 @@ export function initBareRepo(root: string, fullPath: string, defaultBranch: stri
   return bare;
 }
 
+/** Commits files to a branch of a bare repo (made from the default branch if it's new). */
+export function commitFiles(bare: string, branch: string, files: Record<string, string>): void {
+  const work = mkdtempSync(join(tmpdir(), "fake-commit-"));
+  try {
+    git(work, "clone", "-q", bare, ".");
+    const exists = git(work, "ls-remote", "--heads", "origin", branch).trim() !== "";
+    git(work, "checkout", "-q", ...(exists ? [branch] : ["-b", branch]));
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(work, path)), { recursive: true });
+      writeFileSync(join(work, path), content);
+    }
+    git(work, "add", ".");
+    git(work, "-c", "user.name=seed", "-c", "user.email=seed@example.com", "commit", "-qm", `add ${Object.keys(files).join(", ")}`);
+    git(work, "push", "-q", "origin", `HEAD:refs/heads/${branch}`);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 export function listBranches(bare: string): string[] {
   return git(bare, "for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n").filter(Boolean);
 }

@@ -2,6 +2,8 @@ import type Docker from "dockerode";
 import {
   startContainerSchema,
   type Commit,
+  type ComposeParsed,
+  type ComposeResult,
   type ContainerState,
   type Exec,
   type ExecResult,
@@ -12,6 +14,7 @@ import {
   type RunOnceResult,
   type StartContainerParsed,
 } from "@one-loop/protocol";
+import { ComposeRunner } from "./compose.js";
 import { buildCreateOptions, LABEL, type TemplateContext } from "./template.js";
 
 export class NotFoundError extends Error {}
@@ -35,10 +38,25 @@ const ownerKey = (o: Owner) => `${o.kind}:${o.id}`;
 
 /** Docker operations behind the launcher's typed verbs. Acts only on objects labelled with this Instance. */
 export class Launcher {
+  private readonly compose: ComposeRunner;
+
   constructor(
     private readonly docker: Docker,
-    private readonly ctx: TemplateContext & { runBaseImage?: string },
-  ) {}
+    private readonly ctx: TemplateContext & { runBaseImage?: string; composeImage?: string },
+  ) {
+    this.compose = new ComposeRunner(docker, ctx, ctx.composeImage);
+  }
+
+  /** Builds and starts an Environment's Compose project, after checking its file (ADR 0011). */
+  composeUp(job: ComposeParsed): Promise<ComposeResult> {
+    if (job.owner.kind !== "env") throw new Error("only Environments run Compose projects");
+    return this.compose.up(job);
+  }
+
+  composeDown(job: Pick<ComposeParsed, "owner" | "project" | "volume">): Promise<ComposeResult> {
+    if (job.owner.kind !== "env") throw new Error("only Environments run Compose projects");
+    return this.compose.down(job);
+  }
 
   private labels(owner: Owner, role?: string): Record<string, string> {
     return { [LABEL.instance]: this.ctx.instanceId, [LABEL.ownerKind]: owner.kind, [LABEL.ownerId]: owner.id, ...(role ? { [LABEL.role]: role } : {}) };

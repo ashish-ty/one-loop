@@ -13,6 +13,7 @@ import { SecretsStore } from "./secrets/store.js";
 import { SnapshotBuilder } from "./workspaces/builder.js";
 import { Gateway } from "./gateway/gateway.js";
 import { DbEventSink } from "./gateway/sink.js";
+import { EnvironmentService } from "./environments/service.js";
 import { GrillingService } from "./grilling/service.js";
 import { registerCatalogRequests } from "./loops/catalog.js";
 import { registerRunControl } from "./runs/control.js";
@@ -71,6 +72,8 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
   deps.runControl = registerRunControl(deps, deps.engine);
   registerSetupRepair(deps, deps.engine);
   deps.catalog = registerCatalogRequests(deps);
+  deps.environments = new EnvironmentService(deps);
+  deps.engine.workers.push(() => deps.environments.startWorkers());
   deps.grilling = new GrillingService(deps);
   deps.grilling.attach();
   deps.engine.workers.push(() => deps.grilling.startWorkers());

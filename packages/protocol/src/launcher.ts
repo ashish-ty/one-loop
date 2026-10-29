@@ -162,3 +162,27 @@ export const commitSchema = z
 export type Commit = z.input<typeof commitSchema>;
 
 export const LAUNCHER_PROTOCOL_VERSION = 1;
+
+/**
+ * An Environment's Compose project (ADR 0011). The compose file comes from a source volume the
+ * git helper filled from the Admin-pinned ref; Environment secrets travel only in `env` here.
+ */
+export const composeSchema = z
+  .object({
+    owner: ownerSchema,
+    project: z.string().regex(/^ol-env-[a-z0-9][a-z0-9-]{0,80}$/, "must be an Environment project (ol-env-...)"),
+    volume: volumeName,
+    /** Relative to the source volume's root. */
+    composeFile: z.string().regex(/^[A-Za-z0-9._/-]{1,300}$/).refine((p) => !p.split("/").includes(".."), "no .. in the compose path"),
+    network: networkName,
+    env: z.record(envName, z.string().max(100_000)).default({}),
+    /** The leased host ports the project may publish, on 127.0.0.1 only. */
+    ports: z.array(z.number().int().min(1024).max(65535)).max(20).default([]),
+    timeoutSec: z.number().int().min(10).max(3600).default(900),
+  })
+  .strict();
+export type ComposeUp = z.input<typeof composeSchema>;
+export type ComposeParsed = z.output<typeof composeSchema>;
+export const composeDownSchema = composeSchema.pick({ owner: true, project: true, volume: true }).strict();
+export const composeResultSchema = z.object({ ok: z.boolean(), problems: z.array(z.string()), logs: z.string() });
+export type ComposeResult = z.infer<typeof composeResultSchema>;

@@ -1,0 +1,120 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { can } from "@one-loop/domain";
+import { api } from "../../api.js";
+import { ago } from "../../format.js";
+import { useMe } from "../../router.js";
+import { EnvironmentForm } from "./EnvironmentForm.js";
+import { blankDefinition, STATE_LABEL, type EnvDefinition, type EnvView } from "./types.js";
+
+function Secrets({ id }: { id: string }) {
+  const qc = useQueryClient();
+  const key = ["environments", id, "secrets"];
+  const list = useQuery({ queryKey: key, queryFn: () => api<{ secrets: Array<{ name: string; last4: string; updatedByUsername: string }> }>(`/api/environments/${id}/secrets`) });
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const save = useMutation({ mutationFn: () => api(`/api/environments/${id}/secrets/${name}`, { method: "PUT", body: { value } }), onSuccess: () => { setName(""); setValue(""); void qc.invalidateQueries({ queryKey: key }); } });
+  return (
+    <fieldset className="station">
+      <legend>Environment secrets</legend>
+      <p className="small c-warn">They reach only the compose deploy, but the deployed code can read its own env: use qa-grade values only.</p>
+      <ul className="small">
+        {(list.data?.secrets ?? []).map((s) => (
+          <li key={s.name}>
+            <span className="mono">{s.name}</span> ····{s.last4} <span className="muted">by {s.updatedByUsername}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="row">
+        <input aria-label="Secret name" placeholder="API_KEY" value={name} onChange={(e) => setName(e.target.value.toUpperCase())} style={{ maxWidth: 180 }} />
+        <input aria-label="Secret value" type="password" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} placeholder="8+ characters" style={{ maxWidth: 220 }} />
+        <button disabled={!name || value.length < 8} onClick={() => save.mutate()}>
+          Set
+        </button>
+      </div>
+      {save.error && <p className="c-warn small">{save.error.message}</p>}
+    </fieldset>
+  );
+}
+
+function AllowList({ env }: { env: EnvView }) {
+  const qc = useQueryClient();
+  const loops = useQuery({ queryKey: ["loops"], queryFn: () => api<{ loops: Array<{ id: string; name: string; home: string }> }>("/api/loops") });
+  const [chosen, setChosen] = useState<string[]>(env.allowList.map((l) => l.id));
+  const save = useMutation({ mutationFn: () => api(`/api/environments/${env.id}/loops`, { method: "PUT", body: { loopIds: chosen } }), onSuccess: () => qc.invalidateQueries({ queryKey: ["environments", env.id] }) });
+  return (
+    <fieldset className="station">
+      <legend>Loop allow list</legend>
+      <p className="small muted">Only Catalog Loops can deploy here, all their versions.</p>
+      {(loops.data?.loops ?? [])
+        .filter((l) => l.home === "catalog")
+        .map((l) => (
+          <label key={l.id} className="small" style={{ display: "block" }}>
+            <input type="checkbox" checked={chosen.includes(l.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, l.id] : chosen.filter((x) => x !== l.id))} /> {l.name}
+          </label>
+        ))}
+      <button onClick={() => save.mutate()}>Save allow list</button>
+      {save.error && <p className="c-warn small">{save.error.message}</p>}
+    </fieldset>
+  );
+}
+
+/** An Environment: every Member sees its state, ports and holder; Admins also edit its definition. */
+export function EnvironmentPage({ id }: { id: string | null }) {
+  const me = useMe();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const admin = me.data ? can(me.data.member.role, "environments.define") : false;
+  const page = useQuery({ queryKey: ["environments", id], queryFn: () => api<{ environment: EnvView }>(`/api/environments/${id}`), enabled: Boolean(id), refetchInterval: (q) => (q.state.data?.environment.state === "deploying" ? 2000 : 10_000) });
+  const save = useMutation({
+    mutationFn: async (d: EnvDefinition): Promise<{ id?: string; pending?: boolean }> =>
+      id ? api<{ pending: boolean }>(`/api/environments/${id}`, { method: "PUT", body: d }) : api<{ id: string }>("/api/environments", { method: "POST", body: d }),
+    onSuccess: async (res) => {
+      await qc.invalidateQueries({ queryKey: ["environments"] });
+      if (!id && res.id) await navigate({ to: "/environments/$id", params: { id: res.id } });
+    },
+  });
+  if (!id) {
+    return (
+      <div className="screen">
+        <h1>New Environment</h1>
+        <EnvironmentForm initial={blankDefinition()} isNew onSave={(d) => save.mutate(d)} saving={save.isPending} error={save.error?.message ?? null} />
+      </div>
+    );
+  }
+  if (!page.data) return <div className="screen muted">Loading…</div>;
+  const env = page.data.environment;
+  return (
+    <div className="screen">
+      <h1>
+        {env.name} <span className={`pill env-${env.state.replace(" ", "-")}`}>{STATE_LABEL[env.state]}</span> {env.pendingChange && <span className="pill">pending change</span>}
+      </h1>
+      {env.lastError && (
+        <p role="alert" className="c-warn">
+          {env.lastError}
+        </p>
+      )}
+      <div className="small">{env.deployedAt ? `Baseline deployed ${ago(env.deployedAt)}.` : "Not deployed yet."}</div>
+      <div className="sect">Ports</div>
+      <p className="small mono">{env.ports.map((p) => `${p.name}: 127.0.0.1:${p.hostPort}`).join(" · ") || "none"}</p>
+      <div className="sect">Holder</div>
+      <p className="small muted">{env.holder ? "Held by a Run." : "Nobody holds it; it runs its Baseline."}</p>
+      <div className="sect">Queue</div>
+      <p className="small muted">{env.queue.length ? `${env.queue.length} waiting` : "Empty."}</p>
+      <div className="sect">Allowed Loops</div>
+      <p className="small">{env.allowList.map((l) => l.name).join(", ") || "None yet."}</p>
+      {admin && env.definition && (
+        <>
+          <h2>Definition</h2>
+          {env.pendingChange && <p className="small muted">Your edits apply at the next reset to Baseline.</p>}
+          <EnvironmentForm initial={env.definition} isNew={false} onSave={(d) => save.mutate(d)} saving={save.isPending} error={save.error?.message ?? null} />
+          <AllowList env={env} />
+          <Secrets id={env.id} />
+          <div className="sect">Last deploy log</div>
+          <pre className="log">{env.lastLog || "—"}</pre>
+        </>
+      )}
+    </div>
+  );
+}

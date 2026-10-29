@@ -1,5 +1,5 @@
 import { request } from "node:http";
-import type { Commit, ContainerState, Exec, ExecResult, GitOp, GitOpResult, Owner, Preflight, RemovedContainer, RunOnce, RunOnceResult, StartContainer } from "./launcher.js";
+import type { Commit, ComposeResult, ComposeUp, ContainerState, Exec, ExecResult, GitOp, GitOpResult, Owner, Preflight, RemovedContainer, RunOnce, RunOnceResult, StartContainer } from "./launcher.js";
 
 export class LauncherError extends Error {
   constructor(
@@ -100,6 +100,12 @@ export class LauncherClient {
   }
   imageExists(tag: string) {
     return this.call<{ exists: boolean }>("POST", "/v1/images/exists", { tag });
+  }
+  composeUp(job: ComposeUp) {
+    return this.call<ComposeResult>("POST", "/v1/compose/up", job);
+  }
+  composeDown(job: { owner: Owner; project: string; volume: string }) {
+    return this.call<ComposeResult>("POST", "/v1/compose/down", job);
   }
   git(op: GitOp) {
     return this.call<GitOpResult>("POST", "/v1/git", op);

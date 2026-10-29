@@ -75,6 +75,12 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   return async () => {
     app.kill("SIGTERM");
     launcher.kill("SIGTERM");
+    // Environments' Compose containers carry Compose's labels, not ours: find them by our networks.
+    const networks = execFileSync("docker", ["network", "ls", "-q", "--filter", `label=one-loop.instance=${instanceId}`], { encoding: "utf8" }).split("\n").filter(Boolean);
+    for (const n of networks) {
+      const attached = execFileSync("docker", ["ps", "-aq", "--filter", `network=${n}`], { encoding: "utf8" }).split("\n").filter(Boolean);
+      if (attached.length) execFileSync("docker", ["rm", "-f", ...attached], { stdio: "ignore" });
+    }
     for (const kind of ["container", "volume", "network"]) {
       const ids = execFileSync("docker", [kind, "ls", "-q", ...(kind === "container" ? ["-a"] : []), "--filter", `label=one-loop.instance=${instanceId}`], { encoding: "utf8" }).split("\n").filter(Boolean);
       if (ids.length) execFileSync("docker", [kind, "rm", "-f", ...ids].filter((a) => !(kind === "network" && a === "-f")), { stdio: "ignore" });

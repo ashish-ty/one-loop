@@ -2,6 +2,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { z, ZodError } from "zod";
 import {
   commitSchema,
+  composeDownSchema,
+  composeSchema,
   containerRef,
   execSchema,
   gitOpSchema,
@@ -99,6 +101,8 @@ export function createLauncherServer(launcher: Launcher, preflight: () => Promis
       return launcher.reconcile(liveOwners, minAgeSec);
     },
     "POST /v1/git": (b) => launcher.git(gitOpSchema.parse(b)),
+    "POST /v1/compose/up": (b) => launcher.composeUp(composeSchema.parse(b)),
+    "POST /v1/compose/down": (b) => launcher.composeDown(composeDownSchema.parse(b)),
     "POST /v1/containers/exec": (b) => launcher.exec(execSchema.parse(b)),
     "POST /v1/images/commit": (b) => launcher.commit(commitSchema.parse(b)),
     "POST /v1/images/remove": async (b) => {

@@ -4,6 +4,8 @@ import { api, ApiError, setCsrfToken, type Me } from "./api.js";
 import { AdminLayout } from "./pages/admin/AdminLayout.js";
 import { Audit } from "./pages/admin/Audit.js";
 import { Capacity } from "./pages/admin/Capacity.js";
+import { EnvironmentPage } from "./pages/environments/EnvironmentPage.js";
+import { EnvironmentsList } from "./pages/environments/EnvironmentsList.js";
 import { LoopBuilder } from "./pages/loops/builder/LoopBuilder.js";
 import { ConversationPage } from "./pages/conversations/ConversationPage.js";
 import { ConversationsList } from "./pages/conversations/ConversationsList.js";
@@ -73,6 +75,11 @@ function NewLoopRoute() {
   return <LoopBuilder key={search.conversation ?? "new"} id={null} conversationId={search.conversation ?? null} />;
 }
 
+function EnvironmentRoute() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  return <EnvironmentPage key={id} id={id} />;
+}
+
 function LoopBuilderRoute() {
   const { id } = useParams({ strict: false }) as { id: string };
   return <LoopBuilder key={id} id={id} />;
@@ -114,7 +121,9 @@ const routeTree = rootRoute.addChildren([
     createRoute({ getParentRoute: () => appRoute, path: "/loops/new", component: NewLoopRoute }),
     createRoute({ getParentRoute: () => appRoute, path: "/loops/$id", component: LoopRoute }),
     createRoute({ getParentRoute: () => appRoute, path: "/loops/$id/edit", component: LoopBuilderRoute }),
-    page("/environments", "Environments"),
+    createRoute({ getParentRoute: () => appRoute, path: "/environments", component: EnvironmentsList }),
+    createRoute({ getParentRoute: () => appRoute, path: "/environments/new", component: () => <EnvironmentPage id={null} /> }),
+    createRoute({ getParentRoute: () => appRoute, path: "/environments/$id", component: EnvironmentRoute }),
     createRoute({ getParentRoute: () => appRoute, path: "/workspaces", component: WorkspacesList }),
     createRoute({ getParentRoute: () => appRoute, path: "/workspaces/new", component: () => <WorkspacePage id={null} /> }),
     createRoute({ getParentRoute: () => appRoute, path: "/workspaces/$id", component: WorkspaceRoute }),

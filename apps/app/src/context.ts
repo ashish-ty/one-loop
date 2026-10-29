@@ -12,6 +12,7 @@ import type { ProxyMetrics } from "./proxy/proxy.js";
 import type { RunEngine } from "./runs/engine.js";
 import type { RunEventHub } from "./runs/live.js";
 import type { RunQueue } from "./runs/queue.js";
+import type { EnvironmentService } from "./environments/service.js";
 import type { GrillingService } from "./grilling/service.js";
 import type { RunControl } from "./runs/control.js";
 import type { Steering } from "./runs/steering.js";
@@ -47,6 +48,7 @@ export interface AppDeps {
   steering: Steering;
   runControl: RunControl;
   grilling: GrillingService;
+  environments: EnvironmentService;
   catalog: { lapse: (now?: Date) => Promise<number> };
 }
 

@@ -11,6 +11,7 @@ export const QUEUES = {
   grillingIdle: "grilling-idle",
   conversationRetention: "conversation-retention",
   catalogLapse: "catalog-lapse",
+  envDeploy: "env-deploy",
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

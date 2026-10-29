@@ -85,6 +85,10 @@ export async function startFakeGitHost(opts: { port?: number; host?: string; pub
         if (target instanceof FakeGitLab) target.addRepo(b as { fullPath: string; defaultBranch: string; members: Record<string, number> });
         else target.addRepo(b as { fullPath: string; defaultBranch: string });
         return json(res, 201, {});
+      case "POST commit":
+        if (!(target instanceof FakeGitHub)) return json(res, 404, { message: "commit is GitHub-only in the fake" });
+        target.commitFiles(String(b.repo), b.files as Record<string, string>, b.branch ? String(b.branch) : undefined);
+        return json(res, 201, {});
       case "POST next-login":
         target.setNextLogin(String(b.login));
         return json(res, 200, {});

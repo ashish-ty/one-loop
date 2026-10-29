@@ -1,7 +1,7 @@
 import { createVerify, generateKeyPairSync } from "node:crypto";
 import { join } from "node:path";
 import type { ServerResponse } from "node:http";
-import { initBareRepo, serveGit } from "./git.js";
+import { commitFiles, initBareRepo, serveGit } from "./git.js";
 import { basic, bearer, json, match, randomToken, redirect, type Req } from "./http.js";
 
 interface InstallToken {
@@ -70,6 +70,12 @@ export class FakeGitHub {
     if (this.repos.has(r.fullPath)) return;
     initBareRepo(this.gitRoot, r.fullPath, r.defaultBranch);
     this.repos.set(r.fullPath, { id: 1000 + this.repos.size, defaultBranch: r.defaultBranch, pulls: [], issues: [] });
+  }
+
+  /** Commits files to a repo's branch, as a push would. */
+  commitFiles(fullPath: string, files: Record<string, string>, branch?: string): void {
+    const repo = this.mustRepo(fullPath);
+    commitFiles(join(this.gitRoot, `${fullPath}.git`), branch ?? repo.defaultBranch, files);
   }
 
   addIssue(fullPath: string, i: { title: string; body: string; comments?: string[] }): string {

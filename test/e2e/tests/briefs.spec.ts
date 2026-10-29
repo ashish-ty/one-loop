@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { apiCall, ensureNotesWorkspace, importLoop, loginAs } from "../fixtures.js";
+import { apiCall, ensureNotesWorkspace, importLoop, loginAs, useFakeGrilling } from "../fixtures.js";
 
 const script = (actions: unknown[]) => "```fake-agent\n" + JSON.stringify(actions) + "\n```";
 const brief = (index: number, requestText: string) => ({ submit: { kind: "brief_update", text: `Brief ${index + 1}`, data: JSON.stringify({ loop: "Split note", requestText, index }) } });
@@ -22,7 +22,7 @@ test("Grilling splits a request into Briefs; one is discarded, the rest raise to
   test.setTimeout(300_000);
   await loginAs(page, "github", "first-admin");
   const wsId = await ensureNotesWorkspace(page);
-  expect((await apiCall(page, "PATCH", "/api/admin/harness/settings", { grillingHarness: "fake" })).status).toBe(200);
+  await useFakeGrilling(page);
   await importLoop(page, LOOP);
 
   const conv = await apiCall<{ conversation: { id: string } }>(page, "POST", "/api/conversations", { kind: "raise", title: "Three notes", workspaceId: wsId });

@@ -105,3 +105,12 @@ export async function raiseInWizard(page: Page, loop: string, workspace: string,
   await card.getByRole("link", { name: /Open Run/ }).click();
   await expect(page).toHaveURL(/\/runs\/[0-9a-f-]{36}/);
 }
+
+/**
+ * Grilling on the fake agent, with room for every spec's session: containers stay up until
+ * they've idled 15 minutes, and the specs share one Instance.
+ */
+export async function useFakeGrilling(page: Page): Promise<void> {
+  expect((await apiCall(page, "PATCH", "/api/admin/harness/settings", { grillingHarness: "fake" })).status).toBe(200);
+  expect((await apiCall(page, "PATCH", "/api/admin/capacity", { grillingCpus: 16, grillingMemoryMb: 32768 })).status).toBe(200);
+}

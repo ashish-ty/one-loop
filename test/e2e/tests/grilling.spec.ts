@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { apiCall, ensureNotesWorkspace, loginAs } from "../fixtures.js";
+import { ensureNotesWorkspace, loginAs, useFakeGrilling } from "../fixtures.js";
 
 const script = (actions: unknown[]) => "```fake-agent\n" + JSON.stringify(actions) + "\n```";
 
@@ -7,7 +7,7 @@ test("a Member grills a request: a question with suggestions, then a Brief", asy
   test.setTimeout(300_000);
   await loginAs(page, "github", "first-admin");
   await ensureNotesWorkspace(page);
-  expect((await apiCall(page, "PATCH", "/api/admin/harness/settings", { grillingHarness: "fake" })).status).toBe(200);
+  await useFakeGrilling(page);
 
   await page.goto("/conversations");
   await page.getByRole("button", { name: "New conversation" }).click();

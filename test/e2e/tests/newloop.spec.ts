@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { apiCall, ensureNotesWorkspace, loginAs } from "../fixtures.js";
+import { apiCall, ensureNotesWorkspace, loginAs, useFakeGrilling } from "../fixtures.js";
 
 const script = (actions: unknown[]) => "```fake-agent\n" + JSON.stringify(actions) + "\n```";
 const draft = (name: string) => `oneLoop: 1
@@ -17,7 +17,7 @@ const loopDraft = (name: string) => ({ submit: { kind: "loop_draft", text: "Draf
 
 test.beforeEach(async ({ page }) => {
   await loginAs(page, "github", "first-admin");
-  expect((await apiCall(page, "PATCH", "/api/admin/harness/settings", { grillingHarness: "fake" })).status).toBe(200);
+  await useFakeGrilling(page);
 });
 
 test("Grilling writes a draft into the builder and highlights what changed", async ({ page }) => {

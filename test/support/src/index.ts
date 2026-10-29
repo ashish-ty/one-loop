@@ -5,9 +5,23 @@ export interface TestPostgres {
   stop(): Promise<void>;
 }
 
+/** Docker Desktop sometimes reports a new container before its ports are published. */
+const TRANSIENT = /No host port found|Expected Reaper to map exposed port/;
+
+async function startContainer(): Promise<StartedPostgreSqlContainer> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await new PostgreSqlContainer("postgres:16-alpine").start();
+    } catch (error) {
+      if (attempt >= 3 || !TRANSIENT.test(String(error))) throw error;
+      await new Promise((r) => setTimeout(r, 2000 * attempt));
+    }
+  }
+}
+
 /** Starts a throwaway Postgres in Docker for integration tests. */
 export async function startPostgres(): Promise<TestPostgres> {
-  const container: StartedPostgreSqlContainer = await new PostgreSqlContainer("postgres:16-alpine").start();
+  const container = await startContainer();
   return {
     url: container.getConnectionUri(),
     stop: async () => {

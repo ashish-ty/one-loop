@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { apiCall, ensureNotesWorkspace, loginAs } from "../fixtures.js";
+import { apiCall, ensureNotesWorkspace, loginAs, useFakeGrilling } from "../fixtures.js";
 
 const script = (actions: unknown[]) => "```fake-agent\n" + JSON.stringify(actions) + "\n```";
 const draft = (repositoryId: string, setupSteps: string[]) => ({ submit: { kind: "workspace_draft", text: "Here's a draft.", data: JSON.stringify({ definition: { name: "grilled", repositories: [{ repositoryId, dir: "notes" }], setupSteps, cpus: 1, memoryMb: 1024, diskGb: 10, checkCommand: "test -f README.md", secrets: [{ name: "NPM_TOKEN", scope: "setup" }] } }) } });
@@ -8,7 +8,7 @@ test("Grilling drafts a Workspace; a failing build marks its station, and Grilli
   test.setTimeout(400_000);
   await loginAs(page, "github", "first-admin");
   await ensureNotesWorkspace(page);
-  expect((await apiCall(page, "PATCH", "/api/admin/harness/settings", { grillingHarness: "fake" })).status).toBe(200);
+  await useFakeGrilling(page);
   const repos = await apiCall<{ repositories: Array<{ id: string; fullPath: string }> }>(page, "GET", "/api/admin/repositories");
   const repoId = repos.data.repositories.find((r) => r.fullPath === "acme/notes")!.id;
 

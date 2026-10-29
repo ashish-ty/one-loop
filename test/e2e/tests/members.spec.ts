@@ -20,8 +20,11 @@ test("an Admin invites a GitLab Contributor, changes their Role, removes them, a
 
   await page.reload();
   await page.getByLabel("Role for gl-contrib").selectOption("builder");
-  await other.reload();
-  await expect(rail.getByRole("link", { name: "Workspaces" })).toBeVisible();
+  // The Role change saves in the background; the other page sees it on its next load.
+  await expect(async () => {
+    await other.reload();
+    await expect(rail.getByRole("link", { name: "Workspaces" })).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
 
   page.once("dialog", (d) => void d.accept());
   await page.getByRole("row", { name: /gl-contrib/ }).getByRole("button", { name: "Remove" }).click();

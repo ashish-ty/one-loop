@@ -15,6 +15,7 @@ interface LoopPageData {
   loop: { id: string; name: string; home: "starter" | "catalog" | "personal"; ownerId: string | null; hidden: boolean; latestVersion: number };
   definition: LoopDraft;
   copiedFrom: { loopId: string; name: string; version: number } | null;
+  catalogRequest: { id: string; state: string; itemId: string | null; mine: boolean } | null;
 }
 
 type Open = { kind: "step"; path: StepPath } | { kind: "loop" } | { kind: "repeat"; at: number } | { kind: "issues" } | null;
@@ -54,6 +55,16 @@ export function LoopBuilder({ id, conversationId: fromWizard = null }: { id: str
   }, []);
   const json = JSON.stringify(draft);
   const check = useQuery({ queryKey: ["validate", json], queryFn: () => api<{ errors: string[]; warnings: string[] }>("/api/loops/validate", { method: "POST", body: { definition: draft } }), enabled: Boolean(draft) });
+  // A Builder deciding this Loop's Catalog request answers it; publishing here also answers it.
+  const request = page.data?.catalogRequest ?? null;
+  const decide = useMutation({
+    mutationFn: (body: Record<string, unknown>) => api(`/api/inbox/${request!.itemId}/answer`, { method: "POST", body }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["loops"] });
+      await navigate({ to: "/loops" });
+    },
+  });
+  const [turnDown, setTurnDown] = useState("");
   const save = useMutation({
     mutationFn: async (home: "personal" | "catalog") => {
       // Opened from the wizard: save through the Conversation, which pins the Brief to the saved version.
@@ -126,7 +137,7 @@ export function LoopBuilder({ id, conversationId: fromWizard = null }: { id: str
                 Save as Personal
               </button>
             )}
-            {can(role, "loop.publish") && (
+            {can(role, "loop.publish") && !request?.itemId && (
               <button className="primary" disabled={errors.length > 0 || save.isPending} onClick={() => save.mutate("catalog")}>
                 Publish to Catalog
               </button>
@@ -134,6 +145,20 @@ export function LoopBuilder({ id, conversationId: fromWizard = null }: { id: str
           </>
         )}
       </header>
+      {request?.itemId && (
+        <div className="banner row" role="region" aria-label="Catalog request">
+          <span className="grow">A Member asked to publish this Loop to the Catalog.</span>
+          <button className="primary" disabled={errors.length > 0 || decide.isPending} onClick={() => decide.mutate({ action: "publish", definition: draft })}>
+            Publish (with my edits)
+          </button>
+          <input aria-label="Turn-down note" placeholder="Note for the Member" value={turnDown} onChange={(e) => setTurnDown(e.target.value)} style={{ maxWidth: 220 }} />
+          <button className="danger" disabled={!turnDown.trim() || decide.isPending} onClick={() => decide.mutate({ action: "turn_down", note: turnDown })}>
+            Turn down
+          </button>
+        </div>
+      )}
+      {request?.mine && <p className="small muted">This Loop deploys, so it waits for a Builder or Admin to publish it to the Catalog.</p>}
+      {decide.error && <p className="c-warn small">{decide.error.message}</p>}
       {page.data?.copiedFrom && <p className="small muted">Copied from {page.data.copiedFrom.name} v{page.data.copiedFrom.version}</p>}
       {starter && <p className="small muted">Starter Loops are read-only. Copy to edit makes your own draft.</p>}
       {warnings.length > 0 && (

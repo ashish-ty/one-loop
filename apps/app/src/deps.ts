@@ -14,6 +14,7 @@ import { SnapshotBuilder } from "./workspaces/builder.js";
 import { Gateway } from "./gateway/gateway.js";
 import { DbEventSink } from "./gateway/sink.js";
 import { GrillingService } from "./grilling/service.js";
+import { registerCatalogRequests } from "./loops/catalog.js";
 import { registerRunControl } from "./runs/control.js";
 import { registerGatedActions } from "./runs/gated.js";
 import { registerJudges } from "./runs/judges.js";
@@ -69,6 +70,7 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
   deps.steering = registerSteering(deps, deps.engine);
   deps.runControl = registerRunControl(deps, deps.engine);
   registerSetupRepair(deps, deps.engine);
+  deps.catalog = registerCatalogRequests(deps);
   deps.grilling = new GrillingService(deps);
   deps.grilling.attach();
   deps.engine.workers.push(() => deps.grilling.startWorkers());

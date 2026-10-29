@@ -166,12 +166,47 @@ function RaiseBudgetForm({ item }: { item: InboxItem }) {
   );
 }
 
+/** A Catalog request: any Builder or Admin decides it, first to act wins (ADR 0025). */
+function CatalogRequestForm({ item }: { item: InboxItem }) {
+  const { send, pending, error } = useAnswer(item.id);
+  const [note, setNote] = useState("");
+  return (
+    <div>
+      <p>
+        {String(item.payload.requester ?? "A Member")} saved <b>{String(item.payload.loopName ?? "a Loop")}</b> as Personal, and it deploys. Publish it to the Catalog so it can be raised, or turn it down.
+      </p>
+      <div className="row">
+        <a href={`/loops/${String(item.payload.loopId)}/edit`}>
+          <button>Open in builder</button>
+        </a>
+        <button className="primary" disabled={pending} onClick={() => send({ action: "publish" })}>
+          Publish as is
+        </button>
+      </div>
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send({ action: "turn_down", note });
+        }}
+      >
+        <input aria-label="Turn-down note" placeholder="Why not, for the Member" value={note} onChange={(e) => setNote(e.target.value)} />
+        <button className="danger" type="submit" disabled={pending || !note.trim()}>
+          Turn down
+        </button>
+      </form>
+      {error && <p className="c-warn small">{error}</p>}
+    </div>
+  );
+}
+
 /** Extra forms per kind register here (Approve, Raise budget, Stop rule hit, Catalog request). */
 export const ITEM_FORMS: Record<string, (props: { item: InboxItem; useAnswer: typeof useAnswer }) => JSX.Element> = {
   answer: ({ item }) => <AnswerForm item={item} />,
   approve: ({ item }) => <ApproveForm item={item} />,
   stop_rule: ({ item }) => <StopRuleForm item={item} />,
   raise_budget: ({ item }) => <RaiseBudgetForm item={item} />,
+  catalog_request: ({ item }) => <CatalogRequestForm item={item} />,
 };
 
 /** An Inbox item, answerable in place. The same card shows in the Inbox, on the Run page and on My work. */
@@ -197,6 +232,15 @@ export function ItemCard({ item }: { item: InboxItem }) {
 
 function FyiBody({ item }: { item: InboxItem }) {
   const p = item.payload;
+  if (item.kind === "catalog_outcome") {
+    const outcome = p.outcome === "published" ? "was published to the Catalog" : p.outcome === "lapsed" ? "lapsed: nobody decided it within 7 days" : "was turned down";
+    return (
+      <p className="small">
+        Your request for {String(p.loopName)} {outcome}
+        {p.note && p.outcome !== "lapsed" ? `: ${String(p.note)}` : "."}
+      </p>
+    );
+  }
   const text = [p.reason, p.message].filter(Boolean).join(": ");
   return text ? <p className="small">{String(text)}</p> : null;
 }

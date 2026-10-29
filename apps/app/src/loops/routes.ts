@@ -6,6 +6,7 @@ import { audit } from "../audit.js";
 import { member } from "../auth/plugin.js";
 import type { AppDeps } from "../context.js";
 import { fail, typed } from "../http.js";
+import { deploys, holdBriefs, openRequestFor, raiseCatalogRequest } from "./catalog.js";
 import { appendVersion, checkDefinition, createLoop, listVisible, loopResolver, nameTaken, versionsOf, visibleTo, type LoopRow } from "./service.js";
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -63,8 +64,15 @@ export async function loopRoutes(app: FastifyInstance, deps: AppDeps): Promise<v
   });
 
   r.get("/api/loops/:id", { config: { access: "member" }, schema: { params: idParams } }, async (req, reply) => {
+    const me = member(req);
     const loop = await load(req.params.id);
-    if (!loop || !visibleTo(loop, member(req))) return fail(reply, 404, "not_found", "No such Loop.");
+    // A Builder deciding a Catalog request may open the requested Personal Loop.
+    const request = loop ? await openRequestFor(db, loop.id) : null;
+    const deciding = Boolean(request) && can(me.role, "loop.publish");
+    if (!loop || (!visibleTo(loop, me) && !deciding)) return fail(reply, 404, "not_found", "No such Loop.");
+    const [myItem] = request
+      ? await db.select({ id: schema.inboxItems.id }).from(schema.inboxItems).where(and(eq(schema.inboxItems.catalogRequestId, request.id), eq(schema.inboxItems.recipientId, me.id), eq(schema.inboxItems.state, "open")))
+      : [];
     const versions = await versionsOf(db, loop.id);
     const latest = versions[0]!;
     const pinned = await db
@@ -83,6 +91,7 @@ export async function loopRoutes(app: FastifyInstance, deps: AppDeps): Promise<v
       loop: summary(loop, latest.v.definition, latest.v.savedAt),
       definition: latest.v.definition,
       copiedFrom: source ? { loopId: source.loopId, name: source.name, version: source.version } : null,
+      catalogRequest: request ? { id: request.id, state: request.state, itemId: myItem?.id ?? null, mine: request.requesterId === me.id } : null,
       versions: versions.map((x) => ({ version: x.v.version, savedByUsername: x.savedByUsername ?? "one-loop", savedAt: x.v.savedAt, note: x.v.note, runsPinned: pinned.find((p) => p.versionId === x.v.id)?.n ?? 0 })),
     };
   });
@@ -104,7 +113,8 @@ export async function loopRoutes(app: FastifyInstance, deps: AppDeps): Promise<v
     if (await nameTaken(db, checked.definition.name, req.body.home, me.id)) return fail(reply, 409, "name_taken", `A Loop named ${checked.definition.name} already exists there.`);
     const { loop, version } = await createLoop(db, req.body.home, checked.definition, me.id, req.body.home === "personal" ? me.id : null);
     await audit(db, { actorId: me.id, action: "loop.created", recordType: "loop", recordId: loop.id, details: { name: loop.name, home: loop.home, version: version.version } });
-    return reply.code(201).send({ id: loop.id, version: version.version, warnings: checked.warnings });
+    const catalogRequestId = deploys(checked.definition) ? await raiseCatalogRequest(db, loop, version.id, me) : null;
+    return reply.code(201).send({ id: loop.id, version: version.version, warnings: checked.warnings, catalogRequestId });
   });
 
   // Starter Loops can't be edited, only copied; any Loop can be copied into a new one.
@@ -138,7 +148,9 @@ export async function loopRoutes(app: FastifyInstance, deps: AppDeps): Promise<v
     if (await nameTaken(db, def.name, loop.home, loop.ownerId, loop.id)) return fail(reply, 409, "name_taken", `A Loop named ${def.name} already exists there.`);
     const version = await db.transaction((tx) => appendVersion(tx, loop.id, def, me.id));
     await audit(db, { actorId: me.id, action: "loop.saved", recordType: "loop", recordId: loop.id, details: { name: def.name, version: version.version } });
-    return { version: version.version, warnings: checked.warnings };
+    const catalogRequestId = deploys(def) ? await raiseCatalogRequest(db, loop, version.id, me) : null;
+    if (catalogRequestId) await holdBriefs(db, loop.id);
+    return { version: version.version, warnings: checked.warnings, catalogRequestId };
   });
 
   r.get("/api/loops/:id/versions/:version/export", { config: { access: "loop.importExport" }, schema: { params: versionParams } }, async (req, reply) => {

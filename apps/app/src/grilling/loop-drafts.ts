@@ -2,6 +2,7 @@ import { and, desc, eq, schema } from "@one-loop/db";
 import { can } from "@one-loop/domain";
 import { audit } from "../audit.js";
 import type { AppDeps } from "../context.js";
+import { deploys, holdBriefs, raiseCatalogRequest } from "../loops/catalog.js";
 import { checkDefinition, createLoop, nameTaken } from "../loops/service.js";
 import { GrillingError } from "./service.js";
 
@@ -35,5 +36,7 @@ export async function saveDraftedLoop(deps: AppDeps, conversationId: string, mem
   const { loop, version } = await createLoop(deps.db, home, checked.definition, member.id, home === "personal" ? member.id : null, undefined, "Drafted with Grilling");
   await audit(deps.db, { actorId: member.id, action: "loop.created", recordType: "loop", recordId: loop.id, details: { name: loop.name, home, version: version.version, conversationId } });
   await deps.grilling.pinLoop(conversationId, member, loop.id);
+  // A Personal Loop that deploys waits for a Builder to publish it; so does its Brief.
+  if (home === "personal" && deploys(checked.definition) && (await raiseCatalogRequest(deps.db, loop, version.id, member))) await holdBriefs(deps.db, loop.id);
   return { loopId: loop.id, version: version.version };
 }

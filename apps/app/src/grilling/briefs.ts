@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, schema } from "@one-loop/db";
 import { loopDefinitionSchema } from "@one-loop/domain";
 import type { AppDeps } from "../context.js";
+import { WAITING } from "../loops/catalog.js";
 import { RaiseError, raiseRun } from "../runs/raise.js";
 import { GrillingError } from "./service.js";
 
@@ -19,9 +20,12 @@ export async function briefsView(deps: AppDeps, conversationId: string) {
   const runIds = rows.map((r) => r.brief.runId).filter((x): x is string => Boolean(x));
   const runs = runIds.length ? await deps.db.select().from(schema.runs).where(inArray(schema.runs.id, runIds)) : [];
   const workspaces = await deps.db.select({ id: schema.workspaces.id, name: schema.workspaces.name }).from(schema.workspaces);
+  const loopIds = [...new Set(rows.map((r) => r.loop.id))];
+  const requests = loopIds.length ? await deps.db.select().from(schema.catalogRequests).where(inArray(schema.catalogRequests.loopId, loopIds)).orderBy(asc(schema.catalogRequests.createdAt)) : [];
   return rows.map(({ brief, version, loop }) => {
     const def = loopDefinitionSchema.parse(version.definition);
     const run = runs.find((r) => r.id === brief.runId);
+    const request = requests.filter((q) => q.loopId === loop.id).at(-1);
     return {
       id: brief.id,
       state: brief.state,
@@ -33,6 +37,8 @@ export async function briefsView(deps: AppDeps, conversationId: string) {
       workspaceName: workspaces.find((w) => w.id === brief.workspaceId)?.name ?? null,
       loop: { id: loop.id, name: loop.name, home: loop.home, version: version.version, grilling: def.grilling, inputs: def.inputs },
       run: run ? { id: run.id, shortId: run.shortId, state: run.state, reason: run.reason, stepIndex: run.stepIndex } : null,
+      // A Brief waiting for the Catalog shows how its request went.
+      catalogRequest: brief.state === WAITING && request ? { state: request.state, note: request.note } : null,
     };
   });
 }
@@ -57,6 +63,7 @@ export async function updateBrief(deps: AppDeps, id: string, member: Member, pat
 /** Approve & raise: the Run pins the Brief's Loop version. Refused, with the reason, before any Run exists. */
 export async function raiseBrief(deps: AppDeps, id: string, member: Member): Promise<{ runId: string }> {
   const b = await mine(deps, id, member);
+  if (b.state === WAITING) throw new GrillingError(409, "waiting_for_catalog", "This Brief waits for a Builder to publish its Loop to the Catalog.");
   if (b.state !== "pending") throw new GrillingError(409, "not_pending", "This Brief has already been raised.");
   if (!b.workspaceId) throw new GrillingError(400, "no_workspace", "Choose a Workspace for this Brief.");
   if (!b.requestText.trim()) throw new GrillingError(400, "no_request", "Write the request.");
@@ -87,7 +94,7 @@ export async function raiseBrief(deps: AppDeps, id: string, member: Member): Pro
 /** Discard a pending Brief; the Conversation keeps its transcript. */
 export async function discardBrief(deps: AppDeps, id: string, member: Member): Promise<void> {
   const b = await mine(deps, id, member);
-  if (b.state !== "pending") throw new GrillingError(409, "not_pending", "Only a pending Brief can be discarded.");
+  if (b.state !== "pending" && b.state !== WAITING) throw new GrillingError(409, "not_pending", "Only a pending Brief can be discarded.");
   await deps.db.update(schema.briefs).set({ state: "discarded" }).where(eq(schema.briefs.id, id));
   if (b.conversationId) await finishIfRaised(deps, b.conversationId);
 }
@@ -98,7 +105,7 @@ export async function discardBrief(deps: AppDeps, id: string, member: Member): P
  */
 export async function changeBriefLoop(deps: AppDeps, id: string, member: Member, loopId: string): Promise<{ backToQuestions: boolean }> {
   const b = await mine(deps, id, member);
-  if (b.state !== "pending") throw new GrillingError(409, "not_pending", "This Brief has already been raised.");
+  if (b.state !== "pending" && b.state !== WAITING) throw new GrillingError(409, "not_pending", "This Brief has already been raised.");
   const [row] = await deps.db
     .select({ loop: schema.loops, version: schema.loopVersions })
     .from(schema.loops)
@@ -115,7 +122,7 @@ export async function changeBriefLoop(deps: AppDeps, id: string, member: Member,
   const backToQuestions = def.grilling === "required";
   await deps.db
     .update(schema.briefs)
-    .set({ loopVersionId: row.version.id, inputs, ...(backToQuestions ? { sharpness: "needs answers" } : {}) })
+    .set({ state: "pending", loopVersionId: row.version.id, inputs, ...(backToQuestions ? { sharpness: "needs answers" } : {}) })
     .where(eq(schema.briefs.id, id));
   if (backToQuestions && b.conversationId) await deps.db.update(schema.conversations).set({ stage: "questions", lastActivityAt: new Date() }).where(eq(schema.conversations.id, b.conversationId));
   return { backToQuestions };

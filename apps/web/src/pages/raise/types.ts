@@ -27,6 +27,7 @@ export interface BriefCard {
   workspaceName: string | null;
   loop: { id: string; name: string; home: string; version: number; grilling: string; inputs: LoopInput[] };
   run: { id: string; shortId: string; state: string; reason: string | null } | null;
+  catalogRequest: { state: string; note: string | null } | null;
 }
 
 /** Approve & raise is enabled once the request, a Workspace and the Loop's required inputs are filled. */

@@ -10,6 +10,7 @@ export const QUEUES = {
   pauseAllGrace: "pause-all-grace",
   grillingIdle: "grilling-idle",
   conversationRetention: "conversation-retention",
+  catalogLapse: "catalog-lapse",
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

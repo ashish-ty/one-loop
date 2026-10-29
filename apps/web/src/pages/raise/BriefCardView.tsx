@@ -38,13 +38,20 @@ export function BriefCardView({ brief, pinned, onChange }: { brief: BriefCard; p
     );
   }
   const missing = missingForRaise(draft);
+  const waiting = brief.state === "waiting for catalog";
   const set = (patch: Partial<BriefCard>) => setDraft({ ...draft, ...patch });
   return (
     <article className="brief-card" aria-label="Brief">
       <div className="small muted">
         {brief.loop.name} v{brief.loop.version}
         {brief.loop.grilling === "required" && brief.sharpness === "needs answers" && <span className="pill Paused"> needs answers</span>}
+        {waiting && <span className="pill Paused"> Waiting for Catalog</span>}
       </div>
+      {waiting && brief.catalogRequest && brief.catalogRequest.state !== "open" && (
+        <p className="small c-warn">
+          {brief.catalogRequest.state === "lapsed" ? "The Catalog request lapsed." : "The Catalog request was turned down."} {brief.catalogRequest.note} Change this Brief's Loop or discard it.
+        </p>
+      )}
       {editing && !pinned && (
         <label className="small">
           Loop{" "}
@@ -111,7 +118,7 @@ export function BriefCardView({ brief, pinned, onChange }: { brief: BriefCard; p
       <div className="row">
         {editing ? <button onClick={() => save.mutate(draft)}>Save</button> : <button onClick={() => setEditing(true)}>Edit</button>}
         <button onClick={() => discard.mutate()}>Discard</button>
-        <button className="primary" disabled={missing.length > 0 || raise.isPending} onClick={() => raise.mutate()}>
+        <button className="primary" disabled={waiting || missing.length > 0 || raise.isPending} onClick={() => raise.mutate()}>
           Approve &amp; raise
         </button>
         {missing.length > 0 && <span className="small muted">Fill {missing.join(", ")} to raise.</span>}

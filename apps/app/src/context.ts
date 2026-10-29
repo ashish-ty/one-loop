@@ -47,6 +47,7 @@ export interface AppDeps {
   steering: Steering;
   runControl: RunControl;
   grilling: GrillingService;
+  catalog: { lapse: (now?: Date) => Promise<number> };
 }
 
 export function publicUrl(config: InstallConfig): string {

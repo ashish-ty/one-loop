@@ -23,14 +23,14 @@ describe("upgrades keep Runs running", () => {
     const runId = await w.raise(loopId, "Keep going through an upgrade");
     await w.waitFor(runId, ["running"], 300_000);
     await expect.poll(async () => JSON.stringify(await events(runId)), { timeout: 120_000 }).toMatch(/before the restart/);
-    const container = (await w.h.deps.launcher.list(runOwner(runId)))[0];
 
     await w.h.restartApp();
 
     const done = await w.waitFor(runId, ["done", "failed"], 300_000);
     expect(done.run.state, done.run.errorMessage ?? "").toBe("done");
-    // The same container carried on: the Run never restarted.
-    expect((await w.h.pool.query("select container_id from runs where id = $1", [runId])).rows[0].container_id).toBe(container?.id);
+    // The same container carried on: the Run started once and never went back through admission.
+    const starts = (await events(runId)).filter((e) => e.kind === "state" && e.payload.state === "starting");
+    expect(starts).toHaveLength(1);
     const rows = await events(runId);
     expect(JSON.stringify(rows)).toMatch(/after the restart/);
     expect(rows.map((r) => r.seq)).toEqual(Array.from({ length: rows.length }, (_, i) => i + 1));

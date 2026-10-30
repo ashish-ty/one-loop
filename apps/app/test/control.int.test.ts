@@ -70,7 +70,8 @@ describe("Pause all", () => {
     const res = await control("pause-all");
     expect(res.json()).toMatchObject({ pauseAll: true });
     const me = (await w.h.app.inject({ method: "GET", url: "/api/me", ...as(w.admin) })).json();
-    expect(me.alerts).toEqual([expect.objectContaining({ kind: "pause-all" })]);
+    // Other alerts (a preflight warning on this host) may show alongside.
+    expect(me.alerts).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "pause-all" })]));
     expect((await w.h.app.inject({ method: "GET", url: "/api/me", ...as(w.owner) })).json().alerts).toEqual([]);
     const runId = await w.raise(hangLoop, "Wait for resume");
     await w.h.deps.queue.tick();

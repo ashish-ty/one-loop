@@ -1,0 +1,36 @@
+name: Harness bump gate
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  status: {}
+
+# A required check: a PR labelled harness-bump can't merge until the live smoke and that Harness's
+# Starter Loop evals have passed on its head commit. It only reads commit statuses; no live keys.
+permissions:
+  contents: read
+  statuses: read
+  pull-requests: read
+
+jobs:
+  live-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the live checks on a Harness bump
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+          STATUS_SHA: ${{ github.event.sha }}
+        run: |
+          sha=${PR_SHA:-$STATUS_SHA}
+          prs=$(gh api "repos/$REPO/commits/$sha/pulls" --jq '[.[] | select(any(.labels[]; .name == "harness-bump"))] | length')
+          if [ "$prs" = "0" ]; then echo "Not a Harness bump."; exit 0; fi
+          harness=$(gh api "repos/$REPO/commits/$sha/pulls" --jq '[.[].labels[].name | select(startswith("harness:"))][0] | sub("harness:"; "")')
+          statuses=$(gh api "repos/$REPO/commits/$sha/status" --jq '.statuses')
+          ok() { echo "$statuses" | jq -e --arg c "$1" 'map(select(.context == $c)) | first | .state == "success"' >/dev/null; }
+          missing=""
+          ok live-smoke || missing="$missing live-smoke"
+          ok "starter-loop-evals/$harness" || missing="$missing starter-loop-evals/$harness"
+          if [ -n "$missing" ]; then echo "Still needed on $sha:$missing"; exit 1; fi
+          echo "Live checks passed for $harness."

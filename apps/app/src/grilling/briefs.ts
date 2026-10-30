@@ -32,6 +32,7 @@ export async function briefsView(deps: AppDeps, conversationId: string) {
       requestText: brief.requestText,
       inputs: brief.inputs,
       decisions: brief.decisions,
+      ticketIds: brief.ticketIds,
       sharpness: brief.sharpness,
       workspaceId: brief.workspaceId,
       workspaceName: workspaces.find((w) => w.id === brief.workspaceId)?.name ?? null,
@@ -82,6 +83,7 @@ export async function raiseBrief(deps: AppDeps, id: string, member: Member): Pro
       decisions: b.decisions,
       briefId: b.id,
       conversationId: b.conversationId,
+      mapId: b.mapId,
     });
     if (b.conversationId) await finishIfRaised(deps, b.conversationId);
     return { runId: res.runId };
@@ -151,4 +153,7 @@ async function finishIfRaised(deps: AppDeps, conversationId: string): Promise<vo
   const [left] = await deps.db.select({ id: schema.briefs.id }).from(schema.briefs).where(and(eq(schema.briefs.conversationId, conversationId), eq(schema.briefs.state, "pending")));
   const [raised] = await deps.db.select({ id: schema.briefs.id }).from(schema.briefs).where(and(eq(schema.briefs.conversationId, conversationId), eq(schema.briefs.state, "raised")));
   if (!left && raised) await deps.db.update(schema.conversations).set({ stage: "done", lastActivityAt: new Date() }).where(eq(schema.conversations.id, conversationId));
+  // A Map closes once no Brief drafted from it is pending.
+  const [conv] = await deps.db.select({ mapId: schema.conversations.mapId }).from(schema.conversations).where(eq(schema.conversations.id, conversationId));
+  if (!left && conv?.mapId) await deps.db.update(schema.maps).set({ state: "closed", closedAt: new Date() }).where(and(eq(schema.maps.id, conv.mapId), eq(schema.maps.briefsConversationId, conversationId), eq(schema.maps.state, "open")));
 }

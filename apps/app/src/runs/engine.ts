@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { evaluateCondition, flattenSteps, loopDefinitionSchema, parseCondition, type FlatStep, type LoopDefinition, type Step } from "@one-loop/domain";
-import { and, eq, inArray, isNull, lt, schema, sql } from "@one-loop/db";
+import { and, asc, eq, inArray, isNull, lte, schema, sql } from "@one-loop/db";
 import type { Owner, RunnerEvent, TurnEnded, TurnSpec } from "@one-loop/protocol";
 import type { AppDeps } from "../context.js";
 import { InboxError, type InboxRow, type NeedsYouKind } from "../inbox/service.js";
@@ -100,11 +100,25 @@ export class RunEngine {
     this.deps.queue.onRunAdmitted((runId) => this.deps.jobs.send(QUEUES.runStart, { runId }).then(() => undefined));
     this.deps.gateway.onEvent((owner, event) => this.onRunnerEvent(owner, event));
     this.deps.inbox.onAnswer("answer", (item, answer) => this.onAnswered(item, answer));
+    // An upgrade goes one release at a time: a runner older than that can't carry on.
+    this.deps.gateway.onRefused((owner, reason) => {
+      if (owner.kind === "run") void this.failTooOld(owner.id, reason).catch((e: unknown) => console.error(`failing run ${owner.id} failed`, e));
+    });
+  }
+
+  private async failTooOld(runId: string, reason: string): Promise<void> {
+    await this.serial(runId, async () => {
+      const [run] = await this.deps.db.select().from(schema.runs).where(eq(schema.runs.id, runId));
+      if (!run || !["starting", "running"].includes(run.state)) return;
+      await this.end(run, "failed", "runner_too_old", `The Run's runner is ${reason}. Retry raises a new Run on this release's runner.`);
+    });
   }
 
   async startWorkers(): Promise<void> {
     await this.deps.jobs.work<{ runId: string }>(QUEUES.runStart, ({ runId }) => this.start(runId), { parallel: 4 });
-    await this.deps.jobs.work(QUEUES.runVolumeRetention, () => this.pruneVolumes().then(() => undefined));
+    await this.deps.jobs.work(QUEUES.runVolumeRetention, async () => {
+      await this.pruneVolumes(new Date(), (await getSettings(this.deps.db)).runVolumeDays);
+    });
     await this.deps.jobs.schedule(QUEUES.runVolumeRetention, "17 * * * *");
     await this.deps.jobs.work(QUEUES.inboxExpiry, () => this.expireItems().then(() => undefined));
     await this.deps.jobs.schedule(QUEUES.inboxExpiry, "*/10 * * * *");
@@ -406,7 +420,7 @@ export class RunEngine {
    * transaction the state, running time, Inbox item and reservation change; then
    * the container stops. Nothing is live while paused (ADR 0007).
    */
-  async pause(run: RunRow, reason: "inbox" | "environment" | "pause-all", item: { kind: NeedsYouKind; payload: Record<string, unknown> } | null, resume: ResumeAction): Promise<void> {
+  async pause(run: RunRow, reason: "inbox" | "environment" | "pause-all" | "disk" | "restore", item: { kind: NeedsYouKind; payload: Record<string, unknown> } | null, resume: ResumeAction): Promise<void> {
     const now = new Date();
     const runningMs = run.runningMs + (run.runningSince ? now.getTime() - run.runningSince.getTime() : 0);
     const def = (await this.load(run.id))!.def;
@@ -514,13 +528,14 @@ export class RunEngine {
     return { warned: due.length, expired: expired.length };
   }
 
-  /** Deletes ended Runs' volumes after the retention period. */
-  async pruneVolumes(now = new Date()): Promise<number> {
-    const cutoff = new Date(now.getTime() - VOLUME_RETENTION_DAYS * 86_400_000);
+  /** Deletes ended Runs' volumes after the retention period (or sooner when the disk runs low), oldest first. */
+  async pruneVolumes(now = new Date(), retentionDays = VOLUME_RETENTION_DAYS): Promise<number> {
+    const cutoff = new Date(now.getTime() - retentionDays * 86_400_000);
     const rows = await this.deps.db
       .select({ id: schema.runs.id })
       .from(schema.runs)
-      .where(and(isNull(schema.runs.volumesDeletedAt), lt(schema.runs.endedAt, cutoff)));
+      .where(and(isNull(schema.runs.volumesDeletedAt), lte(schema.runs.endedAt, cutoff)))
+      .orderBy(asc(schema.runs.endedAt));
     for (const { id } of rows) {
       // Every volume the Run owns: checkout, Harness session, runner state and Service data.
       const volumes = await this.deps.launcher.listVolumes(runOwner(id)).catch(() => []);

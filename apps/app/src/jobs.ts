@@ -8,11 +8,15 @@ export const QUEUES = {
   inboxExpiry: "inbox-expiry",
   runWatchdog: "run-watchdog",
   pauseAllGrace: "pause-all-grace",
+  diskWatch: "disk-watch",
+  nightlyBackup: "nightly-backup",
+  retention: "retention",
   grillingIdle: "grilling-idle",
   conversationRetention: "conversation-retention",
   catalogLapse: "catalog-lapse",
   envDeploy: "env-deploy",
   leaseWatchdog: "lease-watchdog",
+  envReconcile: "env-reconcile",
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

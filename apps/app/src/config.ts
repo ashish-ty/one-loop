@@ -22,6 +22,9 @@ const installConfigSchema = z
     masterKeyFile: z.string().min(1),
     dataDir: z.string().min(1).default("/var/lib/one-loop"),
     backupDir: z.string().min(1).default("/var/backups/one-loop"),
+    /** The Postgres client tools backups shell out to; they must match the server's major version. */
+    pgDump: z.string().min(1).default("pg_dump"),
+    pgRestore: z.string().min(1).default("pg_restore"),
     webRoot: z.string().min(1).default("/opt/one-loop/web"),
     launcherSocket: z.string().min(1).default("/var/run/one-loop/launcher.sock"),
     gatewayHost: z.string().min(1).default("host.docker.internal"),

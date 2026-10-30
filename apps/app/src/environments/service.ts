@@ -32,6 +32,8 @@ export interface RunSource {
   runId: string;
   checkoutVolume: string;
   repos: Array<{ repositoryId: string; dir: string }>;
+  /** A repair redeploys these commits (by the Environment's directory), not the checkout's HEAD now. */
+  commits?: Record<string, string>;
 }
 
 export interface DeployOutcome {
@@ -139,6 +141,13 @@ export class EnvironmentService {
     }
   }
 
+  /** One health check now, for the reconcile loop. */
+  async checkHealth(id: string): Promise<boolean> {
+    const env = await this.load(id);
+    const res = await this.deps.launcher.runOnce({ owner: envOwner(env.id), role: "health", image: this.deps.config.runBaseImage, entrypoint: ["sh", "-c"], cmd: [env.definition.healthCheck.cmd], network: envNames(env.id).network, limits: { cpus: 0.5, memoryMb: 256 }, timeoutSec: 60 });
+    return res.exitCode === 0;
+  }
+
   /** The health check: a command from a container on the Environment's network, retried until its timeout. */
   private async healthy(env: EnvRow, log: (t: string) => void): Promise<boolean> {
     const { cmd, timeoutSec } = env.definition.healthCheck;
@@ -155,7 +164,8 @@ export class EnvironmentService {
   /** Copies each Repository's committed HEAD from a Run's checkout into the source volume. */
   private async copyFromRun(env: EnvRow, from: RunSource, pairs: Array<{ envDir: string; runDir: string }>, log: (t: string) => void): Promise<Map<string, string> | null> {
     const q = (x: string) => `'${x.replace(/'/g, `'\\''`)}'`;
-    const script = pairs.map(({ envDir, runDir }) => `rm -rf /workspace/${q(envDir)} && mkdir -p /workspace/${q(envDir)} && git -c safe.directory='*' -C /run-checkout/${q(runDir)} archive --format=tar HEAD | tar -x -C /workspace/${q(envDir)} && echo "COMMIT ${envDir} $(git -c safe.directory='*' -C /run-checkout/${q(runDir)} rev-parse HEAD)"`).join(" && ");
+    const rev = (envDir: string) => (from.commits?.[envDir] && /^[0-9a-f]{40}$/.test(from.commits[envDir]!) ? from.commits[envDir]! : "HEAD");
+    const script = pairs.map(({ envDir, runDir }) => `rm -rf /workspace/${q(envDir)} && mkdir -p /workspace/${q(envDir)} && git -c safe.directory='*' -C /run-checkout/${q(runDir)} archive --format=tar ${rev(envDir)} | tar -x -C /workspace/${q(envDir)} && echo "COMMIT ${envDir} $(git -c safe.directory='*' -C /run-checkout/${q(runDir)} rev-parse ${rev(envDir)})"`).join(" && ");
     const res = await this.deps.launcher.runOnce({
       owner: envOwner(env.id),
       role: "deploy-copy",
@@ -185,7 +195,8 @@ export class EnvironmentService {
     if (!from && env.pendingDefinition) {
       [env] = (await this.deps.db.update(schema.environments).set({ definition: env.pendingDefinition, pendingDefinition: null }).where(eq(schema.environments.id, id)).returning()) as [EnvRow];
     }
-    await this.deps.db.update(schema.environments).set({ state: "deploying", lastError: null }).where(eq(schema.environments.id, id));
+    // A repair keeps showing as one while it rebuilds.
+    await this.deps.db.update(schema.environments).set({ state: env.state === "being repaired" ? "being repaired" : "deploying", lastError: null }).where(eq(schema.environments.id, id));
     const def = env.definition;
     const names = envNames(id);
     const owner = envOwner(id);
@@ -247,7 +258,8 @@ export class EnvironmentService {
       .where(and(eq(schema.leases.environmentId, id), isNull(schema.leases.endedAt)));
     if (!row) return null;
     const env = await this.load(id);
-    const used = row.lease.holdFromRunningMs === null ? 0 : row.run.runningMs + (row.run.runningSince ? Date.now() - row.run.runningSince.getTime() : 0) - row.lease.holdFromRunningMs;
+    // Running time since the hold started; time spent being repaired doesn't count.
+    const used = row.lease.holdFromRunningMs === null ? 0 : row.run.runningMs + (row.run.runningSince ? Date.now() - row.run.runningSince.getTime() : 0) - row.lease.holdFromRunningMs - row.lease.repairMs;
     return {
       runId: row.run.id,
       runShortId: row.run.shortId,
@@ -320,6 +332,8 @@ export class EnvironmentService {
         holder: await this.holderView(id),
         queue: await this.queueView(id),
         recentLeases: await this.recentLeases(id),
+        maintenance: env.maintenance,
+        repairs: (await this.deps.db.select().from(schema.envRepairs).where(eq(schema.envRepairs.environmentId, id)).orderBy(desc(schema.envRepairs.at)).limit(20)).map((r) => ({ outcome: r.outcome, detail: r.detail, runId: r.runId, at: r.at })),
         lastLog: admin ? env.lastLog : null,
         definition: admin ? { name: env.name, ...(env.pendingDefinition ?? env.definition) } : null,
       },

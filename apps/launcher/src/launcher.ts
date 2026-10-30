@@ -5,6 +5,7 @@ import {
   type ComposeParsed,
   type ComposeResult,
   type ContainerState,
+  type DiskReport,
   type Exec,
   type ExecResult,
   type GitOpParsed,
@@ -14,7 +15,7 @@ import {
   type RunOnceResult,
   type StartContainerParsed,
 } from "@one-loop/protocol";
-import { ComposeRunner } from "./compose.js";
+import { COMPOSE_IMAGE, ComposeRunner } from "./compose.js";
 import { buildCreateOptions, LABEL, type TemplateContext } from "./template.js";
 
 export class NotFoundError extends Error {}
@@ -133,6 +134,52 @@ export class Launcher {
       owner: { kind: v.Labels?.[LABEL.ownerKind] as Owner["kind"], id: v.Labels?.[LABEL.ownerId] ?? "" },
       createdAt: (v as unknown as { CreatedAt?: string }).CreatedAt ?? "",
     }));
+  }
+
+  /**
+   * How full the disk Docker writes to is, read by `df` in a throwaway container whose root sits
+   * on it (the launcher's own filesystem may not). Volume sizes come from Docker's disk usage,
+   * which is slow, so only when asked.
+   */
+  async disk(volumes: boolean): Promise<DiskReport> {
+    const { totalBytes, usedBytes } = await this.dockerDisk();
+    const usedPct = totalBytes ? Math.round((usedBytes / totalBytes) * 1000) / 10 : 0;
+    if (!volumes) return { totalBytes, usedBytes, usedPct, volumes: null };
+    type DfVolume = { Name: string; Labels?: Record<string, string> | null; UsageData?: { Size?: number } | null };
+    // Volumes only: sizing images too is slower and can trip over Docker's own snapshot store.
+    const dfWith = this.docker.df.bind(this.docker) as unknown as (opts: { type: string[] }) => Promise<unknown>;
+    const df = (await dfWith({ type: ["volume"] }).catch(async () => ({ Volumes: (await this.docker.listVolumes()).Volumes ?? [] }))) as { Volumes?: DfVolume[] };
+    const ours = (df.Volumes ?? []).filter((v) => v.Labels?.[LABEL.instance] === this.ctx.instanceId);
+    return {
+      totalBytes,
+      usedBytes,
+      usedPct,
+      volumes: ours.map((v) => ({ name: v.Name, owner: { kind: v.Labels?.[LABEL.ownerKind] as Owner["kind"], id: v.Labels?.[LABEL.ownerId] ?? "" }, sizeBytes: v.UsageData?.Size != null && v.UsageData.Size >= 0 ? v.UsageData.Size : null })),
+    };
+  }
+
+  private async dockerDisk(): Promise<{ totalBytes: number; usedBytes: number }> {
+    await this.ensureImage(COMPOSE_IMAGE);
+    const container = await this.docker.createContainer({
+      Image: COMPOSE_IMAGE,
+      Entrypoint: ["df", "-Pk", "/"],
+      Labels: { [LABEL.instance]: this.ctx.instanceId, [LABEL.role]: "disk-probe" },
+      HostConfig: { CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges"], NetworkMode: "none", ReadonlyRootfs: true, Memory: 64 * 1024 * 1024 },
+    });
+    try {
+      await container.start();
+      await container.wait();
+      const out = demux((await container.logs({ stdout: true, stderr: true })) as unknown as Buffer);
+      // Filesystem 1024-blocks Used Available Capacity Mounted-on
+      const cols = out.trim().split("\n").pop()?.trim().split(/\s+/) ?? [];
+      const used = Number(cols[2]) * 1024;
+      const avail = Number(cols[3]) * 1024;
+      if (!Number.isFinite(used) || !Number.isFinite(avail)) throw new Error(`couldn't read df: ${out.slice(0, 200)}`);
+      // As df counts it: blocks reserved for root are neither used nor available.
+      return { totalBytes: used + avail, usedBytes: used };
+    } finally {
+      await container.remove({ force: true }).catch(() => undefined);
+    }
   }
 
   async start(spec: StartContainerParsed): Promise<{ id: string }> {

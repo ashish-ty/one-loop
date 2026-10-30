@@ -22,6 +22,7 @@ export const KIND_LABEL: Record<string, string> = {
   stop_rule: "Stop rule hit",
   catalog_request: "Catalog request",
   approve_deploy: "Approve deploy",
+  resume_after_restore: "Resume after restore",
   run_done: "Run done",
   run_failed: "Run failed",
   run_cancelled: "Run cancelled",
@@ -40,6 +41,7 @@ function useAnswer(itemId: string) {
       setError(null);
       void qc.invalidateQueries({ queryKey: ["inbox"] });
       void qc.invalidateQueries({ queryKey: ["runs"] });
+      void qc.invalidateQueries({ queryKey: ["home"] });
     },
     onError: (e: Error) => setError(e instanceof ApiError ? e.message : "Couldn't answer."),
   });
@@ -225,6 +227,19 @@ function ApproveDeployForm({ item }: { item: InboxItem }) {
   );
 }
 
+function ResumeForm({ item }: { item: InboxItem }) {
+  const { send, pending, error } = useAnswer(item.id);
+  return (
+    <div>
+      <p className="small">one-loop was restored from a backup. This Run's volumes survived, so it can carry on where it was.</p>
+      <button className="primary" disabled={pending} onClick={() => send({ resume: true })}>
+        Resume
+      </button>
+      {error && <p className="c-warn small">{error}</p>}
+    </div>
+  );
+}
+
 /** Extra forms per kind register here (Approve, Raise budget, Stop rule hit, Catalog request). */
 export const ITEM_FORMS: Record<string, (props: { item: InboxItem; useAnswer: typeof useAnswer }) => JSX.Element> = {
   answer: ({ item }) => <AnswerForm item={item} />,
@@ -233,6 +248,7 @@ export const ITEM_FORMS: Record<string, (props: { item: InboxItem; useAnswer: ty
   raise_budget: ({ item }) => <RaiseBudgetForm item={item} />,
   catalog_request: ({ item }) => <CatalogRequestForm item={item} />,
   approve_deploy: ({ item }) => <ApproveDeployForm item={item} />,
+  resume_after_restore: ({ item }) => <ResumeForm item={item} />,
 };
 
 /** An Inbox item, answerable in place. The same card shows in the Inbox, on the Run page and on My work. */

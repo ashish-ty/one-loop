@@ -56,6 +56,12 @@ function describeEvent(e: RunEvent): { text: string; tone: "ok" | "bad" | "info"
       return { text: `Deploy to ${String(p.environment)} failed: ${String(p.error)}`, tone: "bad" };
     case "lease_ended":
       return { text: `Released the Environment (${String(p.reason).replace(/_/g, " ")})`, tone: "info" };
+    case "environment_repair_started":
+      return { text: `${String(p.environment)} stopped answering; repairing it (the hold clock is paused)`, tone: "bad" };
+    case "environment_repaired":
+      return { text: `Repaired ${String(p.environment)}`, tone: "ok" };
+    case "environment_repair_failed":
+      return { text: `Couldn't repair ${String(p.environment)}: ${String(p.error)}`, tone: "bad" };
     case "lease_hold_warning":
       return { text: `The hold on ${String(p.environment)} ends in about ${String(p.leftMinutes)} min`, tone: "bad" };
     case "judge_started":

@@ -1,0 +1,38 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, like 1.4.0
+        required: true
+
+# Released from main by hand. The Starter Loop evals run first; a failing pair blocks the release.
+permissions:
+  contents: write
+  packages: write
+  statuses: write
+
+jobs:
+  evals:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/evals.yml
+    secrets: inherit
+
+  publish:
+    needs: evals
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ github.token }}" }
+      - name: Build and push the images
+        env: { TAG: "${{ inputs.version }}", REGISTRY: "ghcr.io/${{ github.repository }}" }
+        run: |
+          docker build -f deploy/Dockerfile.app -t "$REGISTRY/app:$TAG" .
+          docker build -f deploy/Dockerfile.launcher -t "$REGISTRY/launcher:$TAG" .
+          docker build -f deploy/images/run-base/Dockerfile -t "$REGISTRY/run-base:$TAG" .
+          for i in app launcher run-base; do docker push "$REGISTRY/$i:$TAG"; done
+      - name: Tag the release
+        run: |
+          git tag "v${{ inputs.version }}"
+          git push origin "v${{ inputs.version }}"

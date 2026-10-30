@@ -85,3 +85,48 @@ describe("expiry", () => {
     expect(ended.run).toMatchObject({ state: "failed", reason: "expired" });
   });
 });
+
+describe("My work", () => {
+  const home = async (s = w.owner) => (await w.h.app.inject({ method: "GET", url: "/api/home", ...as(s) })).json();
+  const counts = async (s = w.owner) => (await w.h.app.inject({ method: "GET", url: "/api/me/counts", ...as(s) })).json();
+
+  it("shows a new Member one Raise box and the Starter Loops", async () => {
+    const fresh = await w.h.member("brand-new", "contributor");
+    const h = await home(fresh);
+    expect(h.isNew).toBe(true);
+    expect(h.starters).toEqual(expect.any(Array));
+    expect(h.running).toEqual([]);
+    expect(await counts(fresh)).toEqual({ needsYou: 0, runs: 0, conversations: 0, maps: 0 });
+  });
+
+  it("lists a Run paused for the Inbox only under Needs you, and answering in place resolves that item", async () => {
+    const runId = await w.raise(askLoop, "Paint the fence");
+    await w.waitFor(runId, ["paused"]);
+    const h = await home();
+    expect(h.isNew).toBe(false);
+    const item = h.needsYou.find((i: { runId: string }) => i.runId === runId);
+    expect(item).toMatchObject({ kind: "answer", state: "open" });
+    expect(h.running.map((r: { id: string }) => r.id)).not.toContain(runId);
+    expect((await counts()).needsYou).toBeGreaterThanOrEqual(1);
+    // Someone else's home never shows it.
+    expect((await home(w.builder)).needsYou.find((i: { runId: string }) => i.runId === runId)).toBeUndefined();
+
+    expect((await w.h.app.inject({ method: "POST", url: `/api/inbox/${item.id}/answer`, ...as(w.owner), payload: { text: "red" } })).statusCode).toBe(200);
+    expect((await w.h.pool.query("select state from inbox_items where id = $1", [item.id])).rows[0].state).not.toBe("open");
+    await expect.poll(async () => (await home()).running.some((r: { id: string }) => r.id === runId) || (await home()).finished.some((r: { id: string }) => r.id === runId), { timeout: 120_000 }).toBe(true);
+    const done = await w.waitFor(runId, ["done", "failed"]);
+    expect((await home()).finished.map((r: { id: string }) => r.id)).toContain(done.run.id);
+  });
+
+  it("counts your own live Runs, Drafts and open Maps for the rail", async () => {
+    await w.h.app.inject({ method: "POST", url: "/api/maps", ...as(w.owner), payload: { title: "Mine", destination: "x", tickets: [{ question: "q", type: "task" }] } });
+    await w.h.app.inject({ method: "POST", url: "/api/conversations", ...as(w.owner), payload: { workspaceId: w.wsId } });
+    const c = await counts();
+    expect(c.maps).toBe(1);
+    expect(c.conversations).toBeGreaterThanOrEqual(1);
+    const h = await home();
+    expect(h.maps).toEqual([expect.objectContaining({ title: "Mine", ready: 1 })]);
+    expect(h.drafts.length).toBe(c.conversations);
+    expect((await counts(w.builder)).maps).toBe(0);
+  });
+});

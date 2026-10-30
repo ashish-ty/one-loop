@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { request } from "node:http";
-import { connect } from "node:net";
+import { connect, createServer } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leasePorts, releasePorts } from "../src/runs/ports.js";
 import { as } from "./harness.js";
@@ -76,6 +76,21 @@ describe("Port leases", () => {
     const ports = leases.flat().map((l) => l.hostPort);
     expect(new Set(ports).size).toBe(24);
     for (const o of owners) await releasePorts(w.h.deps, o);
+  });
+
+  it("skip a pool port something else on the host already listens on", async () => {
+    const probe = { kind: "test", id: "probe" };
+    const [first] = await leasePorts(w.h.deps, probe, [{ name: "web", port: 3000 }]);
+    await releasePorts(w.h.deps, probe);
+    const squatter = createServer();
+    await new Promise<void>((r) => squatter.listen(first!.hostPort, "127.0.0.1", () => r()));
+    try {
+      const [next] = await leasePorts(w.h.deps, probe, [{ name: "web", port: 3000 }]);
+      expect(next!.hostPort).not.toBe(first!.hostPort);
+      await releasePorts(w.h.deps, probe);
+    } finally {
+      await new Promise((r) => squatter.close(r));
+    }
   });
 });
 

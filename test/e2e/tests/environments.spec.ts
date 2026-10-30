@@ -82,4 +82,10 @@ test("a Run's deploy is approved, served from its checkout, and released when it
   await page.goto(`/environments/${qa.id}`);
   await expect(page.getByRole("heading", { name: /^qa/ })).toContainText("Baseline", { timeout: 300_000 });
   await expect(page.getByRole("row").filter({ hasText: "Ship notes to qa v1" })).toContainText("span end");
+
+  // Maintenance holds the queue until an Admin ends it.
+  await page.getByRole("button", { name: "Start maintenance" }).click();
+  await expect(page.getByRole("status")).toContainText("In maintenance");
+  await page.getByRole("button", { name: "End maintenance" }).click();
+  await expect(page.getByRole("status")).toHaveCount(0);
 });

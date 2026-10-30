@@ -6,6 +6,11 @@ import { Audit } from "./pages/admin/Audit.js";
 import { Capacity } from "./pages/admin/Capacity.js";
 import { EnvironmentPage } from "./pages/environments/EnvironmentPage.js";
 import { EnvironmentsList } from "./pages/environments/EnvironmentsList.js";
+import { HomePage } from "./pages/home/HomePage.js";
+import { Retention } from "./pages/admin/Retention.js";
+import { Status } from "./pages/admin/Status.js";
+import { MapPage } from "./pages/maps/MapPage.js";
+import { MapsList } from "./pages/maps/MapsList.js";
 import { LoopBuilder } from "./pages/loops/builder/LoopBuilder.js";
 import { ConversationPage } from "./pages/conversations/ConversationPage.js";
 import { ConversationsList } from "./pages/conversations/ConversationsList.js";
@@ -14,7 +19,6 @@ import { Harnesses } from "./pages/admin/Harnesses.js";
 import { Members } from "./pages/admin/Members.js";
 import { Repositories } from "./pages/admin/Repositories.js";
 import { Login } from "./pages/Login.js";
-import { Placeholder } from "./pages/Placeholder.js";
 import { Shell } from "./shell/Shell.js";
 import { InboxPage } from "./pages/inbox/InboxPage.js";
 import { LoopPage } from "./pages/loops/LoopPage.js";
@@ -52,8 +56,6 @@ const rootRoute = createRootRoute({ component: () => <Outlet /> });
 const loginRoute = createRoute({ getParentRoute: () => rootRoute, path: "/login", component: Login });
 export const appRoute = createRoute({ getParentRoute: () => rootRoute, id: "app", component: Authed });
 
-const page = <P extends string>(path: P, title: string) =>
-  createRoute({ getParentRoute: () => appRoute, path, component: () => <Placeholder title={title} /> });
 
 const adminRoute = createRoute({ getParentRoute: () => appRoute, path: "/admin", component: AdminLayout });
 const adminPage = <P extends string>(path: P, component: () => React.ReactNode) => createRoute({ getParentRoute: () => adminRoute, path, component });
@@ -78,6 +80,11 @@ function NewLoopRoute() {
 function EnvironmentRoute() {
   const { id } = useParams({ strict: false }) as { id: string };
   return <EnvironmentPage key={id} id={id} />;
+}
+
+function MapRoute() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  return <MapPage key={id} id={id} />;
 }
 
 function LoopBuilderRoute() {
@@ -108,7 +115,7 @@ function WorkspaceRoute() {
 const routeTree = rootRoute.addChildren([
   loginRoute,
   appRoute.addChildren([
-    page("/", "My work"),
+    createRoute({ getParentRoute: () => appRoute, path: "/", component: HomePage }),
     createRoute({ getParentRoute: () => appRoute, path: "/raise", component: RaiseRoute }),
     createRoute({ getParentRoute: () => appRoute, path: "/raise/$id", component: RaiseWizardRoute }),
     createRoute({ getParentRoute: () => appRoute, path: "/runs/$id", component: RunRoute }),
@@ -116,7 +123,8 @@ const routeTree = rootRoute.addChildren([
     createRoute({ getParentRoute: () => appRoute, path: "/runs", component: RunsList }),
     createRoute({ getParentRoute: () => appRoute, path: "/conversations", component: ConversationsList }),
     createRoute({ getParentRoute: () => appRoute, path: "/conversations/$id", component: ConversationRoute }),
-    page("/maps", "Maps"),
+    createRoute({ getParentRoute: () => appRoute, path: "/maps", component: MapsList }),
+    createRoute({ getParentRoute: () => appRoute, path: "/maps/$id", component: MapRoute }),
     createRoute({ getParentRoute: () => appRoute, path: "/loops", component: LoopsList }),
     createRoute({ getParentRoute: () => appRoute, path: "/loops/new", component: NewLoopRoute }),
     createRoute({ getParentRoute: () => appRoute, path: "/loops/$id", component: LoopRoute }),
@@ -135,8 +143,8 @@ const routeTree = rootRoute.addChildren([
       adminPage("/harnesses", Harnesses),
       adminPage("/capacity", Capacity),
       adminPage("/runs", RunsControl),
-      adminSoon("/retention"),
-      adminSoon("/status"),
+      adminPage("/retention", Retention),
+      adminPage("/status", Status),
       adminSoon("/starter-loops"),
     ]),
   ]),

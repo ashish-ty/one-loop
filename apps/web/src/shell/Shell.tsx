@@ -7,7 +7,7 @@ export function Shell({ me }: { me: Me }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const items = navFor(me.member.role);
-  const counts = useQuery({ queryKey: ["inbox", "count"], queryFn: () => api<{ needsYou: number }>("/api/inbox/count"), refetchInterval: 5000 });
+  const counts = useQuery({ queryKey: ["inbox", "count"], queryFn: () => api<Record<"needsYou" | "runs" | "conversations" | "maps", number>>("/api/me/counts"), refetchInterval: 5000 });
 
   async function logout() {
     await api("/auth/logout", { method: "POST" });
@@ -30,6 +30,11 @@ export function Shell({ me }: { me: Me }) {
                 {counts.data?.needsYou}
               </span>
             )}
+            {item.count && item.count !== "needsYou" && (counts.data?.[item.count] ?? 0) > 0 && (
+              <span className="quiet-count" aria-label={`${counts.data?.[item.count]} yours`}>
+                {counts.data?.[item.count]}
+              </span>
+            )}
           </Link>
         ))}
         <div className="grow" />
@@ -45,7 +50,7 @@ export function Shell({ me }: { me: Me }) {
       <main className="a-main">
         {me.alerts.map((a) => (
           <div key={a.kind} className="admin-banner" role="alert">
-            {a.text} <Link to="/admin/runs">Runs control</Link>
+            {a.text} <Link to={a.kind === "pause-all" ? "/admin/runs" : "/admin/status"}>{a.kind === "pause-all" ? "Runs control" : "Status"}</Link>
           </div>
         ))}
         <Outlet />

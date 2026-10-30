@@ -20,19 +20,25 @@ export interface Conformance {
   stop(): Promise<void>;
 }
 
-export async function startConformance(): Promise<Conformance> {
+/** Live mode (the nightly smoke) talks to OpenRouter for real instead of the fake model. */
+export async function startConformance(opts: { liveKey?: string } = {}): Promise<Conformance> {
   const h = await startHarness({}, { launcher: true });
   const model = await startFakeModel({ host: "0.0.0.0" });
   const admin = await h.login("github", "first-admin");
-  await h.app.inject({ method: "PUT", url: "/api/admin/harness/credentials/anthropic", ...as(admin), payload: { key: "sk-ant-conformance-key", baseUrl: model.url } });
-  await h.app.inject({ method: "PUT", url: "/api/admin/harness/credentials/openai", ...as(admin), payload: { key: "sk-openai-conformance", baseUrl: `${model.url}/v1` } });
+  if (opts.liveKey) {
+    await h.app.inject({ method: "PUT", url: "/api/admin/harness/credentials/anthropic", ...as(admin), payload: { key: opts.liveKey, baseUrl: "https://openrouter.ai/api" } });
+    await h.app.inject({ method: "PUT", url: "/api/admin/harness/credentials/openrouter", ...as(admin), payload: { key: opts.liveKey } });
+  } else {
+    await h.app.inject({ method: "PUT", url: "/api/admin/harness/credentials/anthropic", ...as(admin), payload: { key: "sk-ant-conformance-key", baseUrl: model.url } });
+    await h.app.inject({ method: "PUT", url: "/api/admin/harness/credentials/openai", ...as(admin), payload: { key: "sk-openai-conformance", baseUrl: `${model.url}/v1` } });
+  }
   await h.app.listen({ host: "0.0.0.0", port: 0 });
   const port = (h.app.server.address() as AddressInfo).port;
 
   async function runner(opts: { volume?: string; files?: Record<string, string> } = {}) {
     const owner: Owner = { kind: "run", id: randomUUID() };
     const gatewayToken = await h.deps.tokens.issue(owner, "gateway");
-    const proxyToken = await h.deps.tokens.issue(owner, "proxy", { providers: ["anthropic", "openai"] });
+    const proxyToken = await h.deps.tokens.issue(owner, "proxy", { providers: ["anthropic", "openai", "openrouter"] });
     const volume = opts.volume ?? `ol-conf-${owner.id}`;
     if (opts.files) {
       const script = Object.entries(opts.files)

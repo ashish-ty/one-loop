@@ -53,6 +53,13 @@ export async function conversationRoutes(app: FastifyInstance, deps: AppDeps): P
     }),
   );
 
+  r.post("/api/conversations/:id/keep-grilling", { config: { access: "grilling.use" }, schema: { params: idParams } }, (req, reply) =>
+    handle(reply, async () => {
+      await g.keepGrilling(req.params.id, member(req));
+      return reply.code(204).send();
+    }),
+  );
+
   r.post("/api/conversations/:id/draft-loop", { config: { access: "grilling.use" }, schema: { params: idParams, body: z.object({ text: z.string().max(20_000).optional() }).default({}) } }, (req, reply) =>
     handle(reply, async () => {
       await g.draftLoop(req.params.id, member(req), req.body.text);

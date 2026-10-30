@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { envNames, envOwner } from "../src/environments/service.js";
 import { as } from "./harness.js";
 import { fakeScript, startRunWorld, type RunView, type RunWorld } from "./run-setup.js";
@@ -101,4 +103,81 @@ describe("Deploys and Leases", () => {
     await expect.poll(async () => (await w.h.pool.query("select feedback from passes where run_id = $1 and number = 2", [runId])).rows[0]?.feedback ?? null, { timeout: 120_000 }).toMatch(/hold on qa ran out/);
     await w.h.app.inject({ method: "POST", url: `/api/runs/${runId}/cancel`, ...as(w.owner) });
   }, 900_000);
+});
+
+const holdRun = async (name: string, page: string) => {
+  const loopId = await deployLoop(name, page, [fetchPage, { hang: true }]);
+  await allow(loopId);
+  const runId = await w.raise(loopId, name);
+  await expect.poll(async () => (await lease(runId))?.hold_from_running_ms ?? null, { timeout: 400_000, interval: 1000 }).not.toBeNull();
+  await expect.poll(async () => (await served()).trim(), { timeout: 120_000, interval: 1000 }).toBe(page);
+  return runId;
+};
+const envState = async () => (await w.h.pool.query("select state, maintenance from environments where id = $1", [envId])).rows[0];
+const atBaseline = () => expect.poll(async () => (await envState()).state, { timeout: 300_000, interval: 1000 }).toBe("baseline");
+const feedback = (runId: string) => expect.poll(async () => (await w.h.pool.query("select feedback from passes where run_id = $1 and number = 2", [runId])).rows[0]?.feedback ?? null, { timeout: 120_000 });
+const stopWeb = () => promisify(execFile)("docker", ["stop", `${envNames(envId).project}-web-1`]);
+const repairs = async () => (await w.h.pool.query("select outcome, run_id from env_repairs where environment_id = $1 order by at", [envId])).rows;
+
+describe("Environment failures, repair and Admin queue controls", () => {
+  it("repair a lost deploy once with the hold clock paused; a second failure fails the step", async () => {
+    const runId = await holdRun("Ship and lose", "run-e");
+    await stopWeb();
+    expect(await w.h.deps.envOps.reconcile()).toBe(1);
+    expect((await served()).trim()).toBe("run-e");
+    expect((await repairs()).at(-1)).toMatchObject({ outcome: "repaired", run_id: runId });
+    const l = (await w.h.pool.query("select repair_ms, ended_at from leases where run_id = $1", [runId])).rows[0];
+    expect(Number(l.repair_ms)).toBeGreaterThan(0);
+    expect(l.ended_at).toBeNull();
+    const ownerId = (await w.h.pool.query("select owner_id from runs where id = $1", [runId])).rows[0].owner_id;
+    expect((await w.h.pool.query("select 1 from inbox_items where recipient_id = $1 and kind = 'env_repaired'", [ownerId])).rowCount).toBe(1);
+    const view = (await w.h.app.inject({ method: "GET", url: `/api/environments/${envId}`, ...as(w.owner) })).json().environment;
+    expect(view.repairs[0]).toMatchObject({ outcome: "repaired", runId });
+
+    await stopWeb();
+    vi.spyOn(w.h.deps.environments, "build").mockResolvedValueOnce({ ok: false, error: "the image wouldn't build", log: "boom", commits: [] } as never);
+    await w.h.deps.envOps.reconcile();
+    expect((await lease(runId)).end_reason).toBe("failed");
+    expect((await repairs()).at(-1)).toMatchObject({ outcome: "failed" });
+    await feedback(runId).toMatch(/couldn't be repaired: the image wouldn't build/);
+    await w.h.app.inject({ method: "POST", url: `/api/runs/${runId}/cancel`, ...as(w.owner) });
+    await atBaseline();
+  }, 1_200_000);
+
+  it("force-release gives the holding step a failed Proof and its Owner an FYI; only Admins may", async () => {
+    const runId = await holdRun("Ship and get bumped", "run-f");
+    expect((await w.h.app.inject({ method: "POST", url: `/api/environments/${envId}/force-release`, ...as(w.owner) })).statusCode).toBe(403);
+    expect((await w.h.app.inject({ method: "POST", url: `/api/environments/${envId}/force-release`, ...as(w.admin) })).statusCode).toBe(200);
+    expect(await lease(runId)).toMatchObject({ end_reason: "force_released" });
+    await feedback(runId).toMatch(/force-released qa/);
+    expect((await w.h.pool.query("select 1 from inbox_items where run_id = $1 and kind = 'env_force_released'", [runId])).rowCount).toBe(1);
+    await w.h.app.inject({ method: "POST", url: `/api/runs/${runId}/cancel`, ...as(w.owner) });
+    await atBaseline();
+  }, 900_000);
+
+  it("maintenance holds the queue; move to front and cancel reorder and drop requests", async () => {
+    await atBaseline();
+    expect((await w.h.app.inject({ method: "PUT", url: `/api/environments/${envId}/maintenance`, ...as(w.admin), payload: { on: true } })).statusCode).toBe(200);
+    const one = await deployLoop("Queued one", "run-g", [fetchPage, { say: "checked" }]);
+    const two = await deployLoop("Queued two", "run-h", [fetchPage, { say: "checked" }]);
+    await allow(one);
+    await allow(two);
+    const a = await w.raise(one, "First in line");
+    await w.waitFor(a, ["paused"], 300_000);
+    const b = await w.raise(two, "Second in line");
+    await w.waitFor(b, ["paused"], 300_000);
+    await new Promise((r) => setTimeout(r, 2000));
+    expect((await envState()).state).toBe("baseline");
+    let queue = (await w.h.app.inject({ method: "GET", url: `/api/environments/${envId}`, ...as(w.owner) })).json().environment.queue as Array<{ id: string; runId: string }>;
+    expect(queue.map((q) => q.runId)).toEqual([a, b]);
+    expect((await w.h.app.inject({ method: "POST", url: `/api/environments/${envId}/requests/${queue[1]!.id}/front`, ...as(w.admin) })).statusCode).toBe(200);
+    queue = (await w.h.app.inject({ method: "GET", url: `/api/environments/${envId}`, ...as(w.owner) })).json().environment.queue;
+    expect(queue.map((q) => q.runId)).toEqual([b, a]);
+    expect((await w.h.app.inject({ method: "POST", url: `/api/environments/${envId}/requests/${queue[1]!.id}/cancel`, ...as(w.admin) })).statusCode).toBe(200);
+    await expect.poll(async () => (await w.h.pool.query("select state from deploy_requests where run_id = $1", [a])).rows[0].state).toBe("cancelled");
+    await w.h.app.inject({ method: "POST", url: `/api/runs/${a}/cancel`, ...as(w.owner) });
+    expect((await w.h.app.inject({ method: "PUT", url: `/api/environments/${envId}/maintenance`, ...as(w.admin), payload: { on: false } })).statusCode).toBe(200);
+    const done = await w.waitFor(b, ["done", "failed"], 600_000);
+    expect(done.run.state, done.run.errorMessage ?? "").toBe("done");
+  }, 1_500_000);
 });

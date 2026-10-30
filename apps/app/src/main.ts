@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import pg from "pg";
-import { acquireLeadership, runMigrations } from "@one-loop/db";
+import { acquireLeadership, pendingMigrations, runMigrations } from "@one-loop/db";
 import { createGitHubProvider, createGitLabProvider, type GitHost, type GitProvider } from "@one-loop/git-providers";
 import { loadInstallConfig, type InstallConfig } from "./config.js";
 import { createCipher, loadMasterKey } from "./crypto.js";
 import { createDeps } from "./deps.js";
+import { databaseHasData, listBackupDirs, preMigrationBackup, restoreBackup, writeBackup } from "./instance/backups.js";
 import { seedStarterLoops } from "./loops/starters.js";
 import { Orchestrator } from "./orchestrator.js";
 import { buildServer } from "./server.js";
@@ -37,6 +38,22 @@ async function main(): Promise<void> {
   // Refuse to start without the master key; it is never stored in the DB.
   const cipher = createCipher(loadMasterKey(config.masterKeyFile));
   const pool = new pg.Pool({ connectionString: config.databaseUrl });
+  // One-off commands: `backup`, and `restore <dir>` (with the app stopped).
+  const [command, arg] = process.argv.slice(2);
+  if (command === "backup") {
+    console.log((await writeBackup(config, "manual")).path);
+    return pool.end();
+  }
+  if (command === "restore") {
+    const dir = arg ?? (await listBackupDirs(config))[0];
+    if (!dir) throw new Error("No backup to restore: pass a backup directory.");
+    await restoreBackup(config, pool, dir.includes("/") ? dir : `${config.backupDir}/${dir}`);
+    console.log(`Restored ${dir}. Start the app: unfinished Runs are reconciled on start.`);
+    return pool.end();
+  }
+  // Migrations go forward only: a dump first, to roll back to.
+  const dump = await preMigrationBackup(config, await pendingMigrations(pool), await databaseHasData(pool));
+  if (dump) console.log(`pre-migration backup: ${dump}`);
   await runMigrations(pool);
 
   const deps = createDeps(config, pool, cipher, buildProviders(config));

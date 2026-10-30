@@ -1,0 +1,64 @@
+name: Starter Loop evals
+on:
+  schedule: [{ cron: "41 5 * * 1" }] # weekly
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit to evaluate (a Harness bump PR's head); main by default
+        required: false
+      harnesses:
+        description: Harnesses to evaluate, comma-separated
+        required: false
+        default: "claude-code,opencode"
+  workflow_call:
+    inputs:
+      harnesses: { type: string, required: false, default: "claude-code,opencode" }
+    secrets:
+      LIVE_OPENROUTER_KEY: { required: true }
+      LIVE_GITHUB_APP_ID: { required: true }
+      LIVE_GITHUB_APP_SLUG: { required: true }
+      LIVE_GITHUB_PRIVATE_KEY: { required: true }
+      LIVE_GITHUB_FIXTURES_TOKEN: { required: true }
+
+# Each Starter Loop x each Harness, 3 tries at $0.50 a try, pinned to one OpenRouter model through
+# the model proxy. A failing pair fails this workflow, and so the release that calls it.
+# The provider-side ceiling is $50 a month: cut tries or cadence before raising it.
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  evals:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    environment: live-evals
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.ref || github.sha }}" }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm --filter @one-loop/app test:evals
+        env:
+          EVAL_HARNESSES: ${{ inputs.harnesses || 'claude-code,opencode' }}
+          EVAL_RESULTS: ${{ runner.temp }}/eval-results.json
+          LIVE_OPENROUTER_KEY: ${{ secrets.LIVE_OPENROUTER_KEY }}
+          LIVE_GITHUB_APP_ID: ${{ secrets.LIVE_GITHUB_APP_ID }}
+          LIVE_GITHUB_APP_SLUG: ${{ secrets.LIVE_GITHUB_APP_SLUG }}
+          LIVE_GITHUB_PRIVATE_KEY: ${{ secrets.LIVE_GITHUB_PRIVATE_KEY }}
+          LIVE_GITHUB_ORG: ${{ vars.LIVE_GITHUB_ORG }}
+          LIVE_GITHUB_FIXTURES_TOKEN: ${{ secrets.LIVE_GITHUB_FIXTURES_TOKEN }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: eval-results, path: "${{ runner.temp }}/eval-results.json", if-no-files-found: ignore }
+      - name: Report the result per Harness on the checked commit
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}", RESULT: "${{ job.status }}", HARNESSES: "${{ inputs.harnesses || 'claude-code,opencode' }}" }
+        run: |
+          state=$([ "$RESULT" = "success" ] && echo success || echo failure)
+          for h in ${HARNESSES//,/ }; do
+            gh api "repos/${{ github.repository }}/statuses/$(git rev-parse HEAD)" -f state="$state" -f context="starter-loop-evals/$h" -f description="Starter Loop evals: $RESULT" -f target_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          done

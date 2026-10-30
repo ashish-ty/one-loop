@@ -88,6 +88,15 @@ export const preflightSchema = z.object({
 });
 export type Preflight = z.infer<typeof preflightSchema>;
 
+/** The host disk Docker writes to, and (when asked) each of the Instance's volumes. */
+export const diskSchema = z.object({
+  totalBytes: z.number(),
+  usedBytes: z.number(),
+  usedPct: z.number(),
+  volumes: z.array(z.object({ name: z.string(), owner: ownerSchema, sizeBytes: z.number().nullable() })).nullable(),
+});
+export type DiskReport = z.infer<typeof diskSchema>;
+
 export const reconcileSchema = z.object({
   /** Owners that are still live; every other labelled container is an orphan. */
   liveOwners: z.array(ownerSchema),

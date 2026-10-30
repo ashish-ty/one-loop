@@ -11,3 +11,4 @@ export * from "./inbox.js";
 export * from "./grilling.js";
 export * from "./catalog.js";
 export * from "./environments.js";
+export * from "./maps.js";

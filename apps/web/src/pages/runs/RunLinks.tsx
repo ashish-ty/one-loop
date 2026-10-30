@@ -15,6 +15,7 @@ export interface RunLinksData {
   handedOffFrom: RunLink | null;
   retries: RunLink[];
   handOffs: RunLink[];
+  map?: { id: string; title: string; ticketNumber: number | null } | null;
 }
 
 const runLink = (r: RunLink) => (
@@ -32,9 +33,18 @@ export function RunLinks({ links }: { links: RunLinksData }) {
     ["Handed off to", links.handOffs],
   ];
   const shown = parts.filter(([, rs]) => rs.length);
-  if (!shown.length) return null;
+  if (!shown.length && !links.map) return null;
   return (
     <div className="small run-links">
+      {links.map && (
+        <span>
+          From Map{" "}
+          <Link to="/maps/$id" params={{ id: links.map.id }}>
+            {links.map.title}
+          </Link>
+          {links.map.ticketNumber !== null && ` (Ticket #${links.map.ticketNumber})`}
+        </span>
+      )}
       {shown.map(([label, rs]) => (
         <span key={label}>
           {label}: {rs.map((r, i) => [i > 0 && ", ", runLink(r)])}

@@ -68,6 +68,8 @@ describe("Grilling sessions", () => {
       const v = await say(id, [reply(kind, `A ${kind}`, { data: JSON.stringify(data) })]);
       expect(last(v)).toMatchObject({ role: "grilling", kind, text: `A ${kind}` });
     }
+    // A Map proposal moved the wizard to its Proposed Map stage.
+    expect((await w.h.pool.query("select stage from conversations where id = $1", [id])).rows[0].stage).toBe("proposed_map");
     const v = await view(id);
     expect(v.briefs).toEqual([expect.objectContaining({ state: "pending", requestText: "Write a hello note", decisions: ["In English"] })]);
     const bad = await say(id, [reply("map_proposal", "Broken", { data: "{not json" })]);

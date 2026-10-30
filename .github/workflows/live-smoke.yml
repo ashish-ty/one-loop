@@ -1,0 +1,38 @@
+name: Live-model smoke
+on:
+  schedule: [{ cron: "23 3 * * *" }]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit to check (a Harness bump PR's head); main by default
+        required: false
+
+# The CI-only OpenRouter key lives in the live-models environment, which only main can use:
+# scheduled and manual runs on main, never PRs or forks. A bump PR is checked by dispatching
+# this workflow from main with the PR's head as `ref`.
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: live-models
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.ref || github.sha }}" }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm --filter @one-loop/app test:live-smoke
+        env:
+          LIVE_OPENROUTER_KEY: ${{ secrets.LIVE_OPENROUTER_KEY }}
+      - name: Report the result on the checked commit
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}", SHA: "${{ inputs.ref || github.sha }}", RESULT: "${{ job.status }}" }
+        run: |
+          state=$([ "$RESULT" = "success" ] && echo success || echo failure)
+          gh api "repos/${{ github.repository }}/statuses/$(git rev-parse HEAD)" -f state="$state" -f context=live-smoke -f description="Live-model smoke: $RESULT" -f target_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

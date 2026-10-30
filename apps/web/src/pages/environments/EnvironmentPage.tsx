@@ -60,12 +60,23 @@ function AllowList({ env }: { env: EnvView }) {
   );
 }
 
+/** The Admin's queue controls; each call refreshes the page. */
+function useQueueAction(envId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: { path: string; method?: "POST" | "PUT"; body?: unknown }) => api(`/api/environments/${envId}/${a.path}`, { method: a.method ?? "POST", body: a.body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["environments", envId] }),
+  });
+}
+
 /** An Environment: every Member sees its state, ports and holder; Admins also edit its definition. */
 export function EnvironmentPage({ id }: { id: string | null }) {
   const me = useMe();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const admin = me.data ? can(me.data.member.role, "environments.define") : false;
+  const queueAdmin = me.data ? can(me.data.member.role, "environments.manageQueue") : false;
+  const act = useQueueAction(id ?? "");
   const page = useQuery({ queryKey: ["environments", id], queryFn: () => api<{ environment: EnvView }>(`/api/environments/${id}`), enabled: Boolean(id), refetchInterval: (q) => (q.state.data?.environment.state === "deploying" ? 2000 : 10_000) });
   const save = useMutation({
     mutationFn: async (d: EnvDefinition): Promise<{ id?: string; pending?: boolean }> =>
@@ -95,6 +106,22 @@ export function EnvironmentPage({ id }: { id: string | null }) {
           {env.lastError}
         </p>
       )}
+      {env.maintenance && (
+        <p className="c-warn small" role="status">
+          In maintenance: the queue is held until an Admin turns it off.
+        </p>
+      )}
+      {queueAdmin && (
+        <div className="row">
+          <button onClick={() => act.mutate({ path: "maintenance", method: "PUT", body: { on: !env.maintenance } })}>{env.maintenance ? "End maintenance" : "Start maintenance"}</button>
+          {env.holder && (
+            <button className="danger" onClick={() => confirm(`Force-release ${env.name}? The holding step gets a failed Proof.`) && act.mutate({ path: "force-release" })}>
+              Force-release
+            </button>
+          )}
+        </div>
+      )}
+      {act.error && <p className="c-warn small">{act.error.message}</p>}
       <div className="small">{env.deployedAt ? `Baseline deployed ${ago(env.deployedAt)}.` : "Not deployed yet."}</div>
       <div className="sect">Ports</div>
       <p className="small mono">{env.ports.map((p) => `${p.name}: 127.0.0.1:${p.hostPort}`).join(" · ") || "none"}</p>
@@ -119,6 +146,19 @@ export function EnvironmentPage({ id }: { id: string | null }) {
                 {q.runShortId} {q.runTitle}
               </Link>{" "}
               <span className="muted">approved {ago(q.approvedAt)}</span>
+              {queueAdmin && (
+                <>
+                  {" "}
+                  {q.position > 1 && (
+                    <button className="link" onClick={() => act.mutate({ path: `requests/${q.id}/front` })}>
+                      Move to front
+                    </button>
+                  )}{" "}
+                  <button className="link" onClick={() => act.mutate({ path: `requests/${q.id}/cancel` })}>
+                    Cancel request
+                  </button>
+                </>
+              )}
             </li>
           ))}
         </ol>
@@ -138,6 +178,18 @@ export function EnvironmentPage({ id }: { id: string | null }) {
           ))}
         </tbody>
       </table>
+      <div className="sect">Repairs</div>
+      {env.repairs.length ? (
+        <ul className="small">
+          {env.repairs.map((r, i) => (
+            <li key={i}>
+              <span className="muted">{ago(r.at)}</span> {r.outcome.replace(/_/g, " ")}: {r.detail}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="small muted">None.</p>
+      )}
       <div className="sect">Allowed Loops</div>
       <p className="small">{env.allowList.map((l) => l.name).join(", ") || "None yet."}</p>
       {admin && env.definition && (

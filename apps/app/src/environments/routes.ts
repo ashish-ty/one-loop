@@ -38,6 +38,32 @@ export async function environmentRoutes(app: FastifyInstance, deps: AppDeps): Pr
     }),
   );
 
+  const reqParams = idParams.extend({ requestId: z.string().uuid() });
+  r.post("/api/environments/:id/requests/:requestId/cancel", { config: { access: "environments.manageQueue" }, schema: { params: reqParams } }, (req, reply) =>
+    handle(reply, async () => {
+      await deps.envOps.cancelRequest(req.params.requestId, member(req).id);
+      return { ok: true };
+    }),
+  );
+  r.post("/api/environments/:id/requests/:requestId/front", { config: { access: "environments.manageQueue" }, schema: { params: reqParams } }, (req, reply) =>
+    handle(reply, async () => {
+      await deps.envOps.moveToFront(req.params.requestId, member(req).id);
+      return { ok: true };
+    }),
+  );
+  r.post("/api/environments/:id/force-release", { config: { access: "environments.manageQueue" }, schema: { params: idParams } }, (req, reply) =>
+    handle(reply, async () => {
+      await deps.envOps.forceRelease(req.params.id, member(req).id);
+      return { ok: true };
+    }),
+  );
+  r.put("/api/environments/:id/maintenance", { config: { access: "environments.manageQueue" }, schema: { params: idParams, body: z.object({ on: z.boolean() }) } }, (req, reply) =>
+    handle(reply, async () => {
+      await deps.envOps.setMaintenance(req.params.id, req.body.on, member(req).id);
+      return { ok: true };
+    }),
+  );
+
   /** Environment secrets go only to the launcher's compose verb; deployed code can read them, so they must be qa-grade. */
   r.get("/api/environments/:id/secrets", { config: { access: "environments.define" }, schema: { params: idParams } }, async (req) => ({
     secrets: (await deps.secrets.list("environment_secret", req.params.id)).map((x) => ({ name: x.name, last4: x.last4, updatedAt: x.updatedAt, updatedByUsername: x.updatedByUsername })),

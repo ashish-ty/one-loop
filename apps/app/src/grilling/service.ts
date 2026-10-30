@@ -145,6 +145,13 @@ export class GrillingService {
     await this.setStage(id, "review");
   }
 
+  /** Not a Map, keep grilling: back to Questions; the proposal stays in the transcript. */
+  async keepGrilling(id: string, member: Member): Promise<void> {
+    const c = await this.mine(id, member);
+    if (c.stage !== "proposed_map") throw new GrillingError(409, "no_proposal", "There's no Map proposal to turn down.");
+    await this.setStage(id, "questions");
+  }
+
   /** No Loop fits and the Member chose Draft a Loop for this: Grilling drafts one in the New Loop stage. */
   async draftLoop(id: string, member: Member, guidance?: string): Promise<void> {
     const c = await this.mine(id, member);
@@ -289,11 +296,13 @@ export class GrillingService {
     const pinned = conv.pinnedLoopId ? await this.loopOf(conv.pinnedLoopId) : null;
     const history = await this.deps.db.select().from(schema.conversationMessages).where(eq(schema.conversationMessages.conversationId, conv.id)).orderBy(asc(schema.conversationMessages.at));
     const recap = history.slice(0, -1).slice(-30).map((m) => `${m.role}: ${m.text}`).join("\n");
+    const ticket = conv.kind === "ticket" ? await this.deps.maps.ticketFor({ conversationId: conv.id }) : null;
     return [
       `# one-loop Grilling (${conv.kind.replace(/_/g, " ")})`,
       `Loops you can raise:\n${visible.join("\n") || "- (none yet)"}`,
       `Workspaces:\n${workspaces.map((w) => `- ${w.name}`).join("\n") || "- (none yet)"}`,
       chosen ? `This Conversation's Workspace is ${chosen.name}; its repos are read-only under /workspace.` : "No Workspace is chosen yet.",
+      ticket ? `# Your Ticket: #${ticket.number}\n${ticket.question}\n\n${await this.deps.maps.briefing(ticket.mapId)}` : "",
       pinned ? `The Loop is pinned to ${pinned.loop.name}: every Brief uses it. Its inputs: ${(pinned.def.inputs ?? []).map((i) => i.name).join(", ") || "none"}.` : "",
       recap ? `# The Conversation so far\n${recap}` : "",
     ]
@@ -341,6 +350,8 @@ export class GrillingService {
       await this.note(id, "grilling", reply.kind, redact(reply.text, secrets), data ? (JSON.parse(redact(JSON.stringify(data), secrets)) as Record<string, unknown>) : null);
       if (reply.problem) await this.note(id, "system", "error", `Grilling's reply was malformed (${reply.problem}); showing its text.`);
       if (reply.kind === "brief_update" && reply.data) await this.upsertBrief(c, reply.data);
+      // A Map proposal replaces Review in the wizard.
+      if (reply.kind === "map_proposal" && reply.data && c.kind === "raise") await this.setStage(id, "proposed_map");
     } else if (t.error) {
       await this.note(id, "system", "error", `Grilling's turn failed: ${redact(t.error, secrets)}`);
     }
@@ -361,7 +372,10 @@ export class GrillingService {
         : [];
     if (!loop || loop.latestVersion === 0 || (loop.home === "personal" && loop.ownerId !== c.memberId)) return;
     const [version] = await this.deps.db.select().from(schema.loopVersions).where(and(eq(schema.loopVersions.loopId, loop.id), eq(schema.loopVersions.version, loop.latestVersion)));
+    // A Map's Briefs list the Tickets their decisions came from.
+    const mapPart = c.mapId ? { mapId: c.mapId, ...(Array.isArray(data.tickets) ? { ticketIds: await this.ticketIds(c.mapId, data.tickets as number[]) } : {}) } : {};
     const values = {
+      ...mapPart,
       loopVersionId: version!.id,
       workspaceId: c.workspaceId,
       requestText: String(data.requestText),
@@ -377,6 +391,11 @@ export class GrillingService {
     else await this.deps.db.insert(schema.briefs).values({ ...values, conversationId: c.id, createdBy: c.memberId, state: "pending" });
     // Each Brief follows its Loop's Grilling: off goes straight to Review.
     if ((version!.definition as { grilling?: string }).grilling === "off") await this.setStage(c.id, "review");
+  }
+
+  private async ticketIds(mapId: string, numbers: number[]): Promise<string[]> {
+    const rows = await this.deps.db.select({ id: schema.tickets.id, number: schema.tickets.number }).from(schema.tickets).where(eq(schema.tickets.mapId, mapId));
+    return numbers.flatMap((n) => rows.filter((r) => r.number === n).map((r) => r.id));
   }
 
   /** Keep going: once per session, the cap allows as much again. */

@@ -12,6 +12,7 @@ button:hover { border-color: #bbb; }
 button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 button.good { background: var(--ok); color: #fff; border-color: var(--ok); }
 button.danger { color: var(--bad); }
+button.link { background: none; border: none; padding: 0; color: var(--accent, inherit); text-decoration: underline; cursor: pointer; font-size: inherit; }
 button.ghost { border-color: transparent; background: transparent; }
 button:disabled { opacity: .45; cursor: default; }
 input, textarea, select { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%; background: #fff; color: var(--ink); }
@@ -134,3 +135,34 @@ a.loop-tile:hover { border-color: var(--accent); }
 .station.changed { box-shadow: 0 0 0 2px var(--ok); background: var(--ok-soft); }
 .builder-grilling { border-top: 1px solid var(--line); padding-top: 8px; max-width: 900px; }
 .banner { padding: 8px 12px; border-radius: 8px; background: var(--accent-soft); border: 1px solid var(--accent); }
+
+/* Maps */
+.map-layout { display: grid; grid-template-columns: 1fr; gap: 16px; }
+.map-layout.with-panel { grid-template-columns: minmax(0, 1fr) 380px; }
+@media (max-width: 900px) { .map-layout.with-panel { grid-template-columns: 1fr; } }
+.map-canvas { overflow: auto; border: 1px solid var(--line, #ddd); border-radius: 8px; background: var(--bg-soft, #fafafa); }
+.map-panel { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 12px; max-height: 80vh; overflow: auto; }
+.map-panel textarea, .map-panel input:not([type="checkbox"]) { width: 100%; }
+.map-graph { display: block; font: 12px system-ui, sans-serif; }
+.map-node { cursor: pointer; }
+.map-node rect { fill: #fff; stroke: #bbb; stroke-width: 1.5; }
+.map-node.sel rect { stroke-width: 3; }
+.map-node .node-tag { fill: #666; font-size: 11px; }
+.map-node .node-q { fill: #222; font-size: 13px; }
+.node-frontier rect { stroke: var(--accent); }
+.node-blocked rect { fill: #f0f0f0; stroke: #ccc; }
+.node-blocked .node-q { fill: #999; }
+.node-claimed rect { stroke: var(--accent); stroke-dasharray: 4 3; }
+.node-resolved rect { fill: var(--ok-soft); stroke: var(--ok); }
+.node-out_of_scope rect { fill: #f6f6f6; stroke: #ddd; }
+.node-out_of_scope .node-q { fill: #aaa; text-decoration: line-through; }
+.node-destination rect { fill: var(--accent-soft); stroke: var(--accent); }
+.node-run { cursor: default; }
+.map-edge { fill: none; stroke-width: 2; }
+.edge-open { stroke: #f08c00; }
+.edge-closed { stroke: var(--ok); }
+.edge-dest { stroke: #999; stroke-dasharray: 5 4; }
+.map-fog rect { fill: #f3f3f3; stroke: #aaa; stroke-dasharray: 4 4; }
+.map-fog text { fill: #777; font-style: italic; }
+pre.wrap { white-space: pre-wrap; }
+.quiet-count { color: var(--muted, #888); font-size: 12px; }

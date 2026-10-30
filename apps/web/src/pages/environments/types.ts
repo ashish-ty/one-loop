@@ -24,6 +24,8 @@ export interface EnvView {
   holder: { runId: string; runShortId: string; runTitle: string; owner: string; loop: string; commits: Array<{ dir: string; commit: string | null }>; holdLeftMs: number; holdStarted: boolean } | null;
   queue: Array<{ id: string; position: number; runId: string; runShortId: string; runTitle: string; approvedAt: string }>;
   recentLeases: Array<{ runShortId: string; loop: string; startedAt: string; endedAt: string | null; endReason: string | null }>;
+  maintenance: boolean;
+  repairs: Array<{ outcome: string; detail: string; runId: string | null; at: string }>;
   lastLog: string | null;
   definition: EnvDefinition | null;
 }

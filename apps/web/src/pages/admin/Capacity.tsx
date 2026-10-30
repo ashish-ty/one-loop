@@ -10,6 +10,8 @@ interface Settings {
   maxConcurrentRuns: number | null;
   backfillWaitMinutes: number;
   gvisor: boolean;
+  diskLowPct: number;
+  diskStopPct: number;
 }
 interface CapacityView {
   settings: Settings;
@@ -99,6 +101,14 @@ export function Capacity() {
         <label>
           Stop backfilling after the head waits (minutes)
           <input aria-label="Backfill wait" type="number" min={0} value={draft.backfillWaitMinutes} onChange={(e) => set("backfillWaitMinutes", Number(e.target.value))} />
+        </label>
+        <label>
+          Host disk low mark (%): admission and builds stop
+          <input aria-label="Disk low mark" type="number" min={50} max={99} value={draft.diskLowPct} onChange={(e) => set("diskLowPct", Number(e.target.value))} />
+        </label>
+        <label>
+          Host disk stop mark (%): running Runs go back to the queue
+          <input aria-label="Disk stop mark" type="number" min={51} max={100} value={draft.diskStopPct} onChange={(e) => set("diskStopPct", Number(e.target.value))} />
         </label>
         <label className="check">
           <input type="checkbox" checked={draft.gvisor} onChange={(e) => set("gvisor", e.target.checked)} style={{ width: "auto" }} /> Run every container under gVisor

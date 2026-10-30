@@ -69,6 +69,7 @@ export function BriefCardView({ brief, pinned, onChange }: { brief: BriefCard; p
       ) : (
         <p>{draft.requestText}</p>
       )}
+      {brief.tickets && brief.tickets.length > 0 && <p className="small muted">From Tickets {brief.tickets.map((n) => `#${n}`).join(", ")}</p>}
       <div className="form-grid">
         <label>
           Workspace

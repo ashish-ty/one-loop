@@ -5,6 +5,7 @@ import { api } from "../../api.js";
 import type { ConversationView } from "../conversations/types.js";
 import { BriefCardView } from "./BriefCardView.js";
 import { NewLoopStage } from "./NewLoopStage.js";
+import { ProposedMapStage } from "./ProposedMapStage.js";
 import { LET_GRILLING_CHOOSE, PickStage } from "./PickStage.js";
 import { QuestionsStage } from "./QuestionsStage.js";
 import { missingForRaise, type BriefCard } from "./types.js";
@@ -47,7 +48,7 @@ export function RaiseStart({ pinnedLoopId }: { pinnedLoopId?: string }) {
 }
 
 /** Stage 4: the Briefs as stacked cards; Raise all pending raises every ready one, with no ordering between them. */
-function ReviewStage({ id, briefs, pinned, onChange }: { id: string; briefs: BriefCard[]; pinned: boolean; onChange: () => void }) {
+export function ReviewStage({ id, briefs, pinned, onChange }: { id: string; briefs: BriefCard[]; pinned: boolean; onChange: () => void }) {
   const raiseAll = useMutation({ mutationFn: () => api<{ results: Array<{ error?: string }> }>(`/api/conversations/${id}/raise-all`, { method: "POST" }), onSettled: onChange });
   const pending = briefs.filter((b) => b.state === "pending");
   const ready = pending.filter((b) => missingForRaise(b).length === 0);
@@ -85,13 +86,16 @@ export function RaiseWizard({ id }: { id: string }) {
   const refresh = () => void qc.invalidateQueries({ queryKey: key });
   if (!page.data) return <div className="screen muted">Loading…</div>;
   const { conversation: c, messages, briefs } = page.data;
-  const atReview = c.stage === "review" || c.stage === "done";
+  const atReview = c.stage === "review" || c.stage === "done" || c.stage === "proposed_map";
+  const proposal = messages.filter((m) => m.kind === "map_proposal" && m.data).at(-1);
   const loopGrilling = briefs.find((b) => b.state === "pending")?.loop.grilling ?? null;
   return (
     <div className="screen wizard">
       <h1>Raise</h1>
       <Steps at={atReview ? 3 : c.stage === "new_loop" ? 2 : 1} />
-      {c.stage === "new_loop" ? (
+      {c.stage === "proposed_map" && proposal ? (
+        <ProposedMapStage key={proposal.at} id={id} proposal={proposal.data as never} onChange={refresh} />
+      ) : c.stage === "new_loop" ? (
         <NewLoopStage id={id} status={c.status} messages={messages} onChange={refresh} />
       ) : atReview ? (
         <ReviewStage id={id} briefs={briefs.filter((b) => b.state !== "discarded")} pinned={Boolean(c.pinnedLoopId)} onChange={refresh} />

@@ -15,7 +15,13 @@ import type { RunQueue } from "./runs/queue.js";
 import type { EnvironmentService } from "./environments/service.js";
 import type { GrillingService } from "./grilling/service.js";
 import type { RunControl } from "./runs/control.js";
+import type { DiskWatch } from "./instance/disk.js";
+import type { Backups } from "./instance/backups.js";
+import type { Retention } from "./instance/retention.js";
 import type { Deploys } from "./runs/deploys.js";
+import type { EnvOps } from "./runs/env-ops.js";
+import type { MapService } from "./maps/service.js";
+import type { TicketWorkApi } from "./maps/work.js";
 import type { Steering } from "./runs/steering.js";
 import type { TokenStore } from "./tokens.js";
 import type { SnapshotBuilder } from "./workspaces/builder.js";
@@ -48,9 +54,15 @@ export interface AppDeps {
   inbox: InboxService;
   steering: Steering;
   runControl: RunControl;
+  disk: DiskWatch;
+  backups: Backups;
+  retention: Retention;
   grilling: GrillingService;
   environments: EnvironmentService;
+  maps: MapService;
+  ticketWork: TicketWorkApi;
   deploys: Deploys;
+  envOps: EnvOps;
   catalog: { lapse: (now?: Date) => Promise<number> };
 }
 

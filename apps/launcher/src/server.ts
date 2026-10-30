@@ -111,6 +111,7 @@ export function createLauncherServer(launcher: Launcher, preflight: () => Promis
     },
     "POST /v1/images/exists": async (b) => ({ exists: await launcher.imageExists(z.object({ tag: snapshotTag }).strict().parse(b).tag) }),
     "GET /v1/preflight": () => preflight(),
+    "POST /v1/disk": (b) => launcher.disk(z.object({ volumes: z.boolean().default(false) }).strict().parse(b ?? {}).volumes),
     "GET /v1/health": async () => ({ ok: true }),
   };
 

@@ -18,6 +18,12 @@ const LOG_TAIL = 6_000;
 
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
 
+/** Hold time used: the Run's running time since the hold started, less time spent being repaired. */
+export function holdUsed(lease: Pick<LeaseRow, "holdFromRunningMs" | "repairMs">, run: Pick<RunRow, "runningMs" | "runningSince">, now = new Date()): number {
+  if (lease.holdFromRunningMs === null) return 0;
+  return run.runningMs + (run.runningSince ? now.getTime() - run.runningSince.getTime() : 0) - lease.holdFromRunningMs - lease.repairMs;
+}
+
 /** "Waiting for qa (3rd)". */
 export const waitingLabel = (environment: string, position: number) => `Waiting for ${environment} (${ordinal(position)})`;
 
@@ -132,7 +138,7 @@ export function registerDeploys(deps: AppDeps, engine: RunEngine) {
   /** Serves the head of the queue: builds from the Run's checkout; once live, the Lease starts. */
   async function serve(envId: string): Promise<void> {
     const [env] = await db.select().from(schema.environments).where(eq(schema.environments.id, envId));
-    if (!env || ["maintenance", "deploying", "being repaired"].includes(env.state)) return;
+    if (!env || env.maintenance || ["deploying", "being repaired"].includes(env.state)) return;
     const [holder] = await db.select().from(schema.leases).where(and(eq(schema.leases.environmentId, envId), isNull(schema.leases.endedAt)));
     const queued = await db.select().from(schema.deployRequests).where(and(eq(schema.deployRequests.environmentId, envId), eq(schema.deployRequests.state, "queued"))).orderBy(asc(schema.deployRequests.approvedAt));
     // While it's held, only the holder may deploy again (a repeating step deploys each Pass).
@@ -211,15 +217,27 @@ export function registerDeploys(deps: AppDeps, engine: RunEngine) {
     for (const envId of new Set(cancelled.map((c) => c.environmentId))) void serialEnv(envId, () => serve(envId));
   });
 
-  // An expired hold cancels the turn; when it ends, the step fails its Proof.
+  // A lost hold (expired, force-released, a deploy that couldn't be repaired) cancels the turn; when it ends, the step fails its Proof.
   engine.turnEndListeners.unshift(async (ctx: RunCtx, pass: PassRow) => {
-    const pending = ctx.run.pendingStop as { kind?: string; environment?: string } | null;
-    if (pending?.kind !== "lease_expired") return "continue";
+    const pending = ctx.run.pendingStop as { kind?: string; message?: string } | null;
+    if (pending?.kind !== "lease_lost") return "continue";
     await db.update(schema.runs).set({ pendingStop: null }).where(eq(schema.runs.id, ctx.run.id));
-    const message = `The hold on ${pending.environment} ran out before the step finished.`;
+    const message = pending.message ?? "The Environment hold was lost.";
     await engine.failPass({ ...ctx, run: { ...ctx.run, pendingStop: null } }, pass, [{ kind: "command", ok: false, output: "", reasons: [message] }], message, "proof");
     return "handled";
   });
+
+  /** The holding step fails its Proof: now if no turn is running, else when the cancelled turn ends. */
+  async function failHoldingStep(runId: string, message: string): Promise<void> {
+    const claimed = await db.update(schema.runs).set({ pendingStop: { kind: "lease_lost", message } }).where(and(eq(schema.runs.id, runId), eq(schema.runs.state, "running"), sql`${schema.runs.pendingStop} is null`)).returning();
+    if (!claimed.length) return;
+    const res = (await deps.gateway.control({ kind: "run", id: runId }, { op: "cancel", reason: message }).catch(() => ({ cancelled: false }))) as { cancelled: boolean };
+    if (res.cancelled) return;
+    await db.update(schema.runs).set({ pendingStop: null }).where(eq(schema.runs.id, runId));
+    const ctx = await engine.load(runId);
+    const [pass] = await db.select().from(schema.passes).where(and(eq(schema.passes.runId, runId), eq(schema.passes.state, "running")));
+    if (ctx && pass) await engine.serial(runId, () => engine.failPass(ctx, pass, [{ kind: "command", ok: false, output: "", reasons: [message] }], message, "proof"));
+  }
 
   /** Warns, then ends, holds that run past the Environment's max hold time (running time only). */
   async function checkHolds(now = new Date()): Promise<number> {
@@ -231,21 +249,13 @@ export function registerDeploys(deps: AppDeps, engine: RunEngine) {
       .where(and(isNull(schema.leases.endedAt), sql`${schema.leases.holdFromRunningMs} is not null`));
     let expired = 0;
     for (const { lease, run, env } of rows) {
-      const used = run.runningMs + (run.runningSince ? now.getTime() - run.runningSince.getTime() : 0) - lease.holdFromRunningMs!;
+      if (lease.repairStartedAt) continue;
+      const used = holdUsed(lease, run, now);
       const max = env.definition.maxHoldMinutes * 60_000;
       if (used >= max) {
         expired++;
         await release(lease, "max_hold");
-        const claimed = await db.update(schema.runs).set({ pendingStop: { kind: "lease_expired", environment: env.name } }).where(and(eq(schema.runs.id, run.id), eq(schema.runs.state, "running"), sql`${schema.runs.pendingStop} is null`)).returning();
-        if (!claimed.length) continue;
-        const res = (await deps.gateway.control({ kind: "run", id: run.id }, { op: "cancel", reason: "the Environment hold ran out" }).catch(() => ({ cancelled: false }))) as { cancelled: boolean };
-        if (!res.cancelled) {
-          // No turn running: fail the current Pass now.
-          await db.update(schema.runs).set({ pendingStop: null }).where(eq(schema.runs.id, run.id));
-          const ctx = await engine.load(run.id);
-          const [pass] = await db.select().from(schema.passes).where(and(eq(schema.passes.runId, run.id), eq(schema.passes.state, "running")));
-          if (ctx && pass) await engine.serial(run.id, () => engine.failPass(ctx, pass, [{ kind: "command", ok: false, output: "", reasons: ["The hold ran out."] }], `The hold on ${env.name} ran out before the step finished.`, "proof"));
-        }
+        await failHoldingStep(run.id, `The hold on ${env.name} ran out before the step finished.`);
       } else if (used >= max * HOLD_WARN_AT && !lease.warnedAt) {
         await db.update(schema.leases).set({ warnedAt: now }).where(eq(schema.leases.id, lease.id));
         await engine.log(run.id, "lease_hold_warning", { environment: env.name, leftMinutes: Math.ceil((max - used) / 60_000) });
@@ -271,7 +281,7 @@ export function registerDeploys(deps: AppDeps, engine: RunEngine) {
     return { environment: req.name, position, label: waitingLabel(req.name, position) };
   }
 
-  return { serve: (envId: string) => serialEnv(envId, () => serve(envId)), checkHolds, waitingFor, release };
+  return { serve: (envId: string) => serialEnv(envId, () => serve(envId)), serialEnv, checkHolds, waitingFor, release, failHoldingStep, activeLease, queuePosition: (envId: string, runId: string) => queuePosition(db, envId, runId) };
 }
 
 export type Deploys = ReturnType<typeof registerDeploys>;

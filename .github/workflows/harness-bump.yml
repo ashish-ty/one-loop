@@ -1,0 +1,40 @@
+name: Harness bumps
+on:
+  schedule: [{ cron: "7 6 * * 2" }] # weekly
+  workflow_dispatch:
+
+# Harness versions are always pinned (deploy/images/run-base/Dockerfile). This opens one bump PR
+# per Harness with a newer release. A bump merges only after the PR suites, a manually dispatched
+# live smoke, and that Harness's Starter Loop evals pass on its head (see harness-bump-gate.yml).
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { harness: claude-code, arg: CLAUDE_AGENT_ACP_VERSION, package: "@agentclientprotocol/claude-agent-acp" }
+          - { harness: opencode, arg: OPENCODE_VERSION, package: opencode-ai }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Open a bump PR if there's a newer release
+        env: { GH_TOKEN: "${{ github.token }}", ARG: "${{ matrix.arg }}", PKG: "${{ matrix.package }}", HARNESS: "${{ matrix.harness }}" }
+        run: |
+          file=deploy/images/run-base/Dockerfile
+          current=$(sed -n "s/^ARG $ARG=//p" "$file")
+          latest=$(npm view "$PKG" version)
+          if [ -z "$latest" ] || [ "$current" = "$latest" ]; then echo "$HARNESS is current ($current)"; exit 0; fi
+          branch="harness-bump/$HARNESS-$latest"
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then echo "$branch exists"; exit 0; fi
+          git switch -c "$branch"
+          sed -i "s/^ARG $ARG=.*/ARG $ARG=$latest/" "$file"
+          git -c user.name="one-loop bot" -c user.email="bot@one-loop.invalid" commit -am "chore: bump $HARNESS to $latest"
+          git push origin "$branch"
+          gh pr create --head "$branch" --label harness-bump --label "harness:$HARNESS" \
+            --title "chore: bump $HARNESS to $latest" \
+            --body "Bumps $PKG from $current to $latest. Before merging: dispatch **Live-model smoke** and **Starter Loop evals** (harnesses: $HARNESS) from main with this PR's head as ref. The live-checks gate stays red until both pass."

@@ -9,7 +9,7 @@ interface Props<D> {
   /** How to make that Conversation: its kind, title and links. */
   create: Record<string, unknown>;
   /** The reply kind that carries a draft for this editor. */
-  draftKind: "loop_draft" | "workspace_draft";
+  draftKind: "loop_draft" | "workspace_draft" | "map_change";
   readOnly: boolean;
   readOnlyText?: string;
   placeholder: string;

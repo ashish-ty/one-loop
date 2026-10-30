@@ -5,7 +5,7 @@ import pg from "pg";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import { runMigrations } from "@one-loop/db";
 import { startFakeGitHost, type FakeGitHost } from "@one-loop/fake-git-host";
-import { createGitHubProvider, createGitLabProvider } from "@one-loop/git-providers";
+import { createGitHubProvider, createGitLabProvider, type GitHost, type GitProvider } from "@one-loop/git-providers";
 import { buildTestRunBase, startPostgres, type TestPostgres } from "@one-loop/test-support";
 import { parseInstallConfig, type InstallConfig } from "../src/config.js";
 import type { AppDeps } from "../src/context.js";
@@ -29,6 +29,8 @@ export interface Harness {
   login(host: "github" | "gitlab", username: string): Promise<Session>;
   /** Seeds an accepted Member with a Role directly, then logs them in. */
   member(username: string, role: "contributor" | "builder" | "admin", host?: "github" | "gitlab"): Promise<Session>;
+  /** Stops the app and starts a fresh one on the same database, launcher and port: an upgrade's restart. */
+  restartApp(): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -45,6 +47,8 @@ export interface HarnessOptions {
   launcher?: boolean;
   /** Listens on a real port (all interfaces), so Run containers can dial the gateway and proxy. */
   listen?: boolean;
+  /** Real git-host providers in place of the fake host's (the live evals). */
+  providers?: Partial<Record<GitHost, GitProvider>>;
 }
 
 async function freePort(): Promise<number> {
@@ -114,12 +118,15 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}, optio
   });
   if (!parsed.ok) throw new Error(parsed.errors.join("; "));
 
-  const deps: AppDeps = createDeps(parsed.config, pool, createCipher(Buffer.alloc(32, 1)), {
-    github: createGitHubProvider({ ...fake.github.config }),
-    gitlab: createGitLabProvider({ ...fake.gitlab.config }),
-  });
+  const newDeps = (): AppDeps =>
+    createDeps(parsed.config, pool, createCipher(Buffer.alloc(32, 1)), {
+      github: createGitHubProvider({ ...fake.github.config }),
+      gitlab: createGitLabProvider({ ...fake.gitlab.config }),
+      ...options.providers,
+    });
+  let deps = newDeps();
   await deps.jobs.start();
-  const app = await buildServer({ webRoot: web, checkDatabase: async () => true, api: deps });
+  let app = await buildServer({ webRoot: web, checkDatabase: async () => true, api: deps });
   if (options.listen) await app.listen({ host: "0.0.0.0", port: parsed.config.listen.port });
 
   async function loginRaw(host: "github" | "gitlab", username: string): Promise<LightMyRequestResponse> {
@@ -148,7 +155,7 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}, optio
     return login(host, username);
   }
 
-  return {
+  const harness: Harness = {
     app,
     fake,
     deps,
@@ -156,6 +163,20 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}, optio
     loginRaw,
     login,
     member,
+    async restartApp() {
+      deps.queue.close();
+      await app.close();
+      await deps.runEvents.stop();
+      await deps.jobs.stop();
+      deps = newDeps();
+      await deps.jobs.start();
+      app = await buildServer({ webRoot: web, checkDatabase: async () => true, api: deps });
+      if (options.listen) await app.listen({ host: "0.0.0.0", port: parsed.config.listen.port });
+      harness.app = app;
+      harness.deps = deps;
+      await deps.engine.startWorkers();
+      deps.queue.start(300);
+    },
     stop: async () => {
       deps.queue.close();
       await app.close();
@@ -167,6 +188,7 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}, optio
       await db.stop();
     },
   };
+  return harness;
 }
 
 /** Builds inject options for an authenticated, CSRF-protected request. */

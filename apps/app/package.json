@@ -11,7 +11,9 @@
     "lint": "eslint src test",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts --coverage",
-    "test:conformance": "vitest run --config vitest.integration.config.ts test/conformance.int.test.ts"
+    "test:conformance": "vitest run --config vitest.integration.config.ts test/conformance.int.test.ts",
+    "test:live-smoke": "vitest run --config vitest.live.config.ts test/live/smoke.live.test.ts",
+    "test:evals": "vitest run --config vitest.live.config.ts test/live/evals.live.test.ts"
   },
   "dependencies": {
     "@fastify/static": "^8.0.3",

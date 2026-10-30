@@ -155,6 +155,34 @@
       "when": 1793297951232,
       "tag": "0021_deploy_requests_leases",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1793300149880,
+      "tag": "0022_env_repairs",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1793383278409,
+      "tag": "0023_maps",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1793384430525,
+      "tag": "0024_disk_and_backups",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1793384633071,
+      "tag": "0025_retention",
+      "breakpoints": true
     }
   ]
 }

@@ -1,9 +1,19 @@
+import { createServer } from "node:net";
 import { and, eq, schema, sql } from "@one-loop/db";
 import type { AppDeps } from "../context.js";
 
 const PORTS_LOCK = 4_211_339;
 
 export class PortPoolExhausted extends Error {}
+
+/** Whether something outside one-loop already listens on this loopback port. */
+function busyOnHost(port: number): Promise<boolean> {
+  return new Promise((done) => {
+    const probe = createServer();
+    probe.once("error", () => done(true));
+    probe.listen(port, "127.0.0.1", () => probe.close(() => done(false)));
+  });
+}
 
 /** Leases a free host port from the pool for each named port. Two launches can't race: one lock, one transaction. */
 export async function leasePorts(deps: AppDeps, owner: { kind: string; id: string }, ports: Array<{ name: string; port: number }>): Promise<Array<{ name: string; containerPort: number; hostPort: number }>> {
@@ -20,8 +30,14 @@ export async function leasePorts(deps: AppDeps, owner: { kind: string; id: strin
       }
       const free = await tx.execute<{ port: number }>(sql`
         select g as port from generate_series(${from}::int, ${to}::int) g
-        where not exists (select 1 from port_leases l where l.port = g) order by g limit 1`);
-      const port = free.rows[0]?.port;
+        where not exists (select 1 from port_leases l where l.port = g) order by g`);
+      // A port something else on the host holds would fail the launch: skip it.
+      let port: number | undefined;
+      for (const row of free.rows) {
+        if (await busyOnHost(row.port)) continue;
+        port = row.port;
+        break;
+      }
       if (!port) throw new PortPoolExhausted(`No free port in ${from}–${to}.`);
       await tx.insert(schema.portLeases).values({ port, ownerKind: owner.kind, ownerId: owner.id, name: p.name, containerPort: p.port });
       out.push({ name: p.name, containerPort: p.port, hostPort: port });

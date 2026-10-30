@@ -7,3 +7,4 @@ export * from "./admission.js";
 export * from "./stop-rules.js";
 export * from "./redact.js";
 export * from "./environment.js";
+export * from "./map.js";

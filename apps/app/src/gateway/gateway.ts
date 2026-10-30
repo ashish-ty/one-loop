@@ -38,8 +38,14 @@ export type ConnectionListener = (owner: Owner, connected: boolean) => void;
 export class Gateway {
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
   private readonly conns = new Map<string, Conn>();
+
+  /** How many runners are connected now, for the Admin status page. */
+  get connectedCount(): number {
+    return this.conns.size;
+  }
   private readonly eventListeners: EventListener[] = [];
   private readonly connectionListeners: ConnectionListener[] = [];
+  private readonly refusedListeners: Array<(owner: Owner, reason: string) => void> = [];
 
   constructor(
     private readonly tokens: TokenStore,
@@ -50,6 +56,11 @@ export class Gateway {
 
   onEvent(l: EventListener): void {
     this.eventListeners.push(l);
+  }
+
+  /** A runner refused for good: too old for this version. */
+  onRefused(l: (owner: Owner, reason: string) => void): void {
+    this.refusedListeners.push(l);
   }
 
   onConnection(l: ConnectionListener): void {
@@ -87,6 +98,7 @@ export class Gateway {
       }
       if (hello.protocolVersion < OLDEST_ACCEPTED_PROTOCOL) {
         setImmediate(() => ws.close(CLOSE.tooOld, "too old for this version"));
+        for (const l of this.refusedListeners) l(owner, "too old for this version");
         throw new Error("too old for this version");
       }
       if (hello.protocolVersion > GATEWAY_PROTOCOL_VERSION) {

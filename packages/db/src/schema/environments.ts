@@ -1,4 +1,4 @@
-import { integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { loops } from "./loops.js";
 import { members } from "./people.js";
 
@@ -24,6 +24,8 @@ export const environments = pgTable("environments", {
   pendingDefinition: jsonb("pending_definition").$type<EnvironmentDefinition>(),
   /** baseline, deploying, leased, being repaired, maintenance, failed. */
   state: text("state").notNull().default("deploying"),
+  /** An Admin's maintenance: the queue holds; whoever holds it keeps it. */
+  maintenance: boolean("maintenance").notNull().default(false),
   lastLog: text("last_log").notNull().default(""),
   lastError: text("last_error"),
   deployedAt: timestamp("deployed_at", { withTimezone: true }),
@@ -80,7 +82,23 @@ export const leases = pgTable("leases", {
   /** The Run's running time when the hold clock started, once it ran again; paused time never counts. */
   holdFromRunningMs: integer("hold_from_running_ms"),
   warnedAt: timestamp("warned_at", { withTimezone: true }),
+  /** Repairs pause the hold clock: their time is taken off what the hold has used. */
+  repairMs: integer("repair_ms").notNull().default(0),
+  repairStartedAt: timestamp("repair_started_at", { withTimezone: true }),
   endedAt: timestamp("ended_at", { withTimezone: true }),
   /** span_end, run_ended, max_hold, failed, force_released. */
   endReason: text("end_reason"),
+});
+
+/** The repair log: each lost deploy one-loop found and what it did about it. */
+export const envRepairs = pgTable("env_repairs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  environmentId: uuid("environment_id")
+    .notNull()
+    .references(() => environments.id, { onDelete: "cascade" }),
+  runId: uuid("run_id"),
+  /** repaired, failed, baseline_redeployed. */
+  outcome: text("outcome").notNull(),
+  detail: text("detail").notNull().default(""),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
 });

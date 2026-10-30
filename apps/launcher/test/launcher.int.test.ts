@@ -125,6 +125,19 @@ describe("launcher verbs against host Docker", () => {
     expect(await client.health()).toEqual({ ok: true });
   });
 
+  it("reports the host disk and, when asked, the sizes of its own volumes", async () => {
+    const quick = await client.disk();
+    expect(quick.totalBytes).toBeGreaterThan(0);
+    expect(quick.usedPct).toBeGreaterThan(0);
+    expect(quick.usedPct).toBeLessThanOrEqual(100);
+    expect(quick.volumes).toBeNull();
+    await client.ensureVolume(`ol-${instanceId}-dv`, { kind: "run", id: "dv" });
+    const full = await client.disk(true);
+    expect(full.volumes).toEqual(expect.arrayContaining([expect.objectContaining({ name: `ol-${instanceId}-dv`, owner: { kind: "run", id: "dv" } })]));
+    expect(full.volumes!.every((v) => v.name.startsWith(`ol-${instanceId}`))).toBe(true);
+    await client.removeVolume(`ol-${instanceId}-dv`);
+  });
+
   it("answers unknown verbs with 404", async () => {
     await expect((client as unknown as { call: (m: string, p: string) => Promise<unknown> }).call("POST", "/v1/containers/attach-raw")).rejects.toMatchObject({ status: 404 });
   });

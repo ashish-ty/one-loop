@@ -22,15 +22,22 @@ const DATA: Record<ReplyKind, z.ZodTypeAny> = {
     sharpness: z.enum(["sharp", "needs answers"]).default("sharp"),
     /** Which of the Conversation's pending Briefs, from 0; past the end starts another. */
     index: z.number().int().min(0).max(20).optional(),
+    /** Drafting a Map's Briefs: the Ticket numbers its decisions came from. */
+    tickets: z.array(z.number().int().min(1)).max(100).optional(),
   }),
   loop_draft: z.object({ yaml: z.string().min(1).max(200_000) }),
   workspace_draft: z.object({ definition: z.record(z.unknown()) }),
   map_proposal: z.object({
     title: z.string().min(1).max(200),
     destination: z.string().min(1).max(5000),
-    tickets: z.array(z.object({ question: z.string().min(1).max(2000), type: z.enum(["grilling", "research", "task"]).default("grilling") })).max(100).default([]),
+    tickets: z
+      .array(z.object({ question: z.string().min(1).max(2000), type: z.enum(["grilling", "research", "task"]).default("grilling"), blockedBy: z.array(z.number().int().min(1)).max(50).default([]) }))
+      .max(100)
+      .default([]),
+    fog: z.array(z.string().min(1).max(1000)).max(50).default([]),
   }),
-  map_change: z.object({ changes: z.array(z.record(z.unknown())).max(100) }),
+  /** Settling a Map Ticket: the answer, its gist, and the Map changes for the claimer to tick. */
+  map_change: z.object({ answer: z.string().max(50_000).optional(), gist: z.string().max(300).optional(), changes: z.array(z.record(z.unknown())).max(100).default([]) }),
 };
 
 export interface Reply {

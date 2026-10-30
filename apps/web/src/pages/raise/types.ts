@@ -18,6 +18,8 @@ export interface LoopCard {
 
 export interface BriefCard {
   id: string;
+  /** Drafted from a Map: the Ticket numbers its decisions came from. */
+  tickets?: number[];
   state: string;
   requestText: string;
   inputs: Record<string, unknown>;

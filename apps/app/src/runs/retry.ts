@@ -57,5 +57,15 @@ export async function runLinks(deps: AppDeps, run: RunRow) {
     handedOffFrom: find(run.handedOffFrom),
     retries: related.filter((r) => r.retryOf === run.id).map(link),
     handOffs: related.filter((r) => r.handedOffFrom === run.id).map(link),
+    map: await mapOf(deps, run),
   };
+}
+
+/** The Map a Run came from: raised from its Briefs, or a Research Ticket's Run. */
+async function mapOf(deps: AppDeps, run: RunRow): Promise<{ id: string; title: string; ticketNumber: number | null } | null> {
+  const [ticket] = run.mapId ? [] : await deps.db.select({ mapId: schema.tickets.mapId, number: schema.tickets.number }).from(schema.tickets).where(eq(schema.tickets.runId, run.id));
+  const mapId = run.mapId ?? ticket?.mapId;
+  if (!mapId) return null;
+  const [m] = await deps.db.select({ id: schema.maps.id, title: schema.maps.title }).from(schema.maps).where(eq(schema.maps.id, mapId));
+  return m ? { ...m, ticketNumber: ticket?.number ?? null } : null;
 }

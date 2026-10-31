@@ -11,3 +11,6 @@ playwright-report/
 deploy/one-loop.yaml
 deploy/secrets/
 deploy/caddy.env
+
+# Local backups from the Compose stack: database dumps, never committed.
+deploy/backups/

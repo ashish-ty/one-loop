@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { startFakeGitHost } from "@one-loop/fake-git-host";
-import { buildTestRunBase, startPostgres } from "@one-loop/test-support";
+import { buildTestRunBase, pgToolShim, startPostgres } from "@one-loop/test-support";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 export const APP_PORT = 18080;
@@ -54,6 +54,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     databaseUrl: db.url,
     masterKeyFile: join(dir, "master.key"),
     dataDir: join(dir, "data"),
+    backupDir: join(dir, "backups"),
+    pgDump: pgToolShim("pg_dump", dir),
+    pgRestore: pgToolShim("pg_restore", dir),
     webRoot: join(root, "apps/web/dist"),
     firstAdmin: { host: "github", username: "first-admin" },
     portPool: { from: 21100, to: 21199 },

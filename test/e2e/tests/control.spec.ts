@@ -36,10 +36,12 @@ test("an Admin pauses and resumes all Runs, with a banner while paused", async (
   await loginAs(page, "github", "first-admin");
   await page.goto("/admin/runs");
   await page.getByRole("button", { name: /^Pause all/ }).click();
-  await expect(page.getByRole("alert")).toContainText("All Runs are paused");
+  // Other alerts (a preflight warning on this host) may show beside it.
+  const paused = page.getByRole("alert").filter({ hasText: "All Runs are paused" });
+  await expect(paused).toBeVisible();
   await page.goto("/inbox");
-  await expect(page.getByRole("alert")).toContainText("All Runs are paused");
-  await page.getByRole("alert").getByRole("link", { name: "Runs control" }).click();
+  await expect(paused).toBeVisible();
+  await paused.getByRole("link", { name: "Runs control" }).click();
   await page.getByRole("button", { name: /^Resume all/ }).click();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(paused).toHaveCount(0);
 });

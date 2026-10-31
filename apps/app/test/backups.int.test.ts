@@ -1,45 +1,30 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { RESTORED_MARKER, restoreBackup, writeBackup } from "../src/instance/backups.js";
 import { runOwner } from "../src/runs/container.js";
+import { PG_TOOLS_IMAGE, pgToolShim } from "@one-loop/test-support";
 import { as } from "./harness.js";
 import { fakeScript, startRunWorld, type RunWorld } from "./run-setup.js";
 
 let w: RunWorld;
 let hangLoop: string;
-const PG_IMAGE = "postgres:16-alpine";
-
-/** pg_dump and pg_restore from the server's own image: the host may have neither, or the wrong major version. */
-function shim(tool: string, dir: string): string {
-  const path = join(dir, tool);
-  writeFileSync(
-    path,
-    `#!/bin/sh
-args=""
-for a in "$@"; do a=$(printf '%s' "$a" | sed -e 's#@localhost:#@host.docker.internal:#' -e 's#@127.0.0.1:#@host.docker.internal:#'); args="$args '$a'"; done
-eval exec docker run --rm -i --add-host=host.docker.internal:host-gateway ${PG_IMAGE} ${tool} $args
-`,
-  );
-  chmodSync(path, 0o755);
-  return path;
-}
 
 beforeAll(async () => {
   w = await startRunWorld({ checkCommand: "true" });
   hangLoop = await w.createLoop("Hang on", { steps: [{ id: "wait", prompt: fakeScript([{ hang: true }]), proof: [{ command: "true" }] }] });
   const bin = mkdtempSync(join(tmpdir(), "pg-bin-"));
   const config = w.h.deps.config as { pgDump: string; pgRestore: string; backupDir: string; masterKeyFile: string; dataDir: string };
-  config.pgDump = shim("pg_dump", bin);
-  config.pgRestore = shim("pg_restore", bin);
+  config.pgDump = pgToolShim("pg_dump", bin);
+  config.pgRestore = pgToolShim("pg_restore", bin);
   config.backupDir = mkdtempSync(join(tmpdir(), "ol-backups-"));
   // A master key inside the data directory must still never reach a backup.
   config.masterKeyFile = join(config.dataDir, "secrets", "master.key");
   mkdirSync(join(config.dataDir, "secrets"), { recursive: true });
   writeFileSync(config.masterKeyFile, "k".repeat(64));
-  execFileSync("docker", ["pull", "-q", PG_IMAGE]);
+  execFileSync("docker", ["pull", "-q", PG_TOOLS_IMAGE]);
 }, 900_000);
 afterAll(async () => {
   await w?.stop();

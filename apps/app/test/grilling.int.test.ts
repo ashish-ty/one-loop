@@ -72,11 +72,23 @@ describe("Grilling sessions", () => {
     expect((await w.h.pool.query("select stage from conversations where id = $1", [id])).rows[0].stage).toBe("proposed_map");
     const v = await view(id);
     expect(v.briefs).toEqual([expect.objectContaining({ state: "pending", requestText: "Write a hello note", decisions: ["In English"] })]);
-    const bad = await say(id, [reply("map_proposal", "Broken", { data: "{not json" })]);
+    // Asked once to send it again, Grilling sends it broken a second time: its text shows, with what was wrong.
+    const broken = reply("map_proposal", "Broken", { data: "{not json" });
+    const bad = await say(id, [{ setNext: [broken] }, broken]);
     expect(bad.messages.slice(-2).map((m) => [m.role, m.kind])).toEqual([
       ["grilling", "text"],
       ["system", "error"],
     ]);
+    expect(bad.messages.filter((m) => m.text === "Broken")).toHaveLength(1);
+  });
+
+  it("ask once for a reply again when it comes without its data, and keep the fixed one", async () => {
+    const id = await create();
+    const fixed = reply("brief_update", "Noted.", { data: JSON.stringify({ loop: "Write a note", requestText: "Move the database to Postgres" }) });
+    const v = await say(id, [{ setNext: [fixed] }, { say: "Here's the Brief." }, reply("brief_update", ".")]);
+    expect(v.messages.filter((m) => m.role !== "member").map((m) => [m.role, m.kind, m.text])).toEqual([["grilling", "brief_update", "Noted."]]);
+    expect(v.briefs).toEqual([expect.objectContaining({ state: "pending", requestText: "Move the database to Postgres" })]);
+    expect(v.conversation.status).toBe("idle");
   });
 
   it("ask a batch of questions that carries the Brief so far, only when grilling a request to raise", async () => {

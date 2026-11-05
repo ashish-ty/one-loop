@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateOutput } from "@one-loop/domain";
-import { parseReply, REPLY_FIELDS } from "../src/grilling/replies.js";
+import { parseReply, REPLY_FIELDS, retryPrompt } from "../src/grilling/replies.js";
 import { GRILLING_SKILL, installSkillsScript } from "../src/grilling/skills.js";
 
 describe("Grilling replies", () => {
@@ -52,6 +52,29 @@ describe("Grilling replies", () => {
     expect(parseReply(null, "just words")).toEqual({ kind: "text", text: "just words", data: null, problem: null });
     expect(parseReply({ kind: "map_proposal", text: "Map", data: "{" }, "")).toMatchObject({ kind: "text", text: "Map", problem: "map_proposal data isn't JSON" });
     expect(parseReply({ kind: "brief_update", text: "B", data: JSON.stringify({}) }, "").problem).toMatch(/requestText/);
+  });
+
+  it("says a kind that needs data came without any, as weaker models do", () => {
+    expect(parseReply({ kind: "brief_update", text: "." }, "").problem).toBe("brief_update came without its data");
+    expect(parseReply({ kind: "loop_draft", text: "Questions…" }, "").problem).toBe("loop_draft came without its data");
+  });
+
+  it("takes data given as an object as well as a JSON string", () => {
+    const r = parseReply({ kind: "brief_update", text: "B", data: { requestText: "Add limits" } }, "");
+    expect(r).toMatchObject({ kind: "brief_update", problem: null, data: { requestText: "Add limits" } });
+  });
+
+  it("shows the agent's own words when the reply's text is only punctuation", () => {
+    expect(parseReply({ kind: "question", text: "." }, "Which database first?").text).toBe("Which database first?");
+    expect(parseReply({ kind: "question", text: "Which?" }, "Other words").text).toBe("Which?");
+  });
+
+  it("asks for the reply again, naming what was wrong and the shape of each kind", () => {
+    const prompt = retryPrompt("brief_update came without its data");
+    expect(prompt).toContain("brief_update came without its data");
+    expect(prompt).toMatch(/submit_output/);
+    expect(prompt).toContain('"questions"');
+    expect(prompt).toContain('"requestText"');
   });
 
   it("installs the skill for Claude Code and opencode", () => {

@@ -87,13 +87,22 @@ function questionData(suggestions: string[], d: QuestionData | undefined): Recor
   };
 }
 
+/** Text with no letter or digit in it, such as "." or "…", says nothing to the Member. */
+const SAYS_SOMETHING = /[\p{L}\p{N}]/u;
+
+/** The reply's own text, or the agent's streamed words when the reply's text says nothing. */
+function replyText(output: Record<string, unknown>, fallbackText: string): string {
+  const own = typeof output.text === "string" ? output.text : "";
+  return SAYS_SOMETHING.test(own) ? own : fallbackText.trim() || own;
+}
+
 /** Turns a Grilling turn's output into a stored reply; bad data keeps the text and says what was wrong. */
 export function parseReply(output: Record<string, unknown> | null, fallbackText: string): Reply {
   if (!output || typeof output.kind !== "string" || !(REPLY_KINDS as readonly string[]).includes(output.kind)) {
     return { kind: "text", text: fallbackText.trim() || "(Grilling didn't reply.)", data: null, problem: output ? "unknown reply kind" : null };
   }
   const kind = output.kind as ReplyKind;
-  const text = typeof output.text === "string" ? output.text : fallbackText;
+  const text = replyText(output, fallbackText);
   const suggestions = Array.isArray(output.suggestions) ? output.suggestions.filter((s): s is string => typeof s === "string").slice(0, 8) : [];
   let raw: unknown = undefined;
   if (typeof output.data === "string" && output.data.trim()) {
@@ -102,9 +111,33 @@ export function parseReply(output: Record<string, unknown> | null, fallbackText:
     } catch {
       return { kind: "text", text, data: null, problem: `${kind} data isn't JSON` };
     }
+  } else if (output.data && typeof output.data === "object") {
+    // Some models send the JSON itself rather than a string of it.
+    raw = output.data;
   }
+  if (raw === undefined && kind !== "question") return { kind: "text", text, data: null, problem: `${kind} came without its data` };
   const parsed = DATA[kind].safeParse(raw);
   if (!parsed.success) return { kind: "text", text, data: null, problem: `${kind} data: ${parsed.error.issues.map((i) => `${i.path.join(".") || "data"} ${i.message}`).join("; ")}` };
   const data = kind === "question" ? questionData(suggestions, parsed.data as QuestionData | undefined) : (parsed.data as Record<string, unknown>);
   return { kind, text, data, problem: null };
+}
+
+/** What each kind's data holds, for asking a reply again. */
+const DATA_SHAPES = [
+  'question: {"questions": [{"header": "...", "question": "...?", "options": [{"label": "...", "description": "..."}], "recommended": 0}]} (or no data for a plain question)',
+  'brief_update: {"loop": "<Loop name>", "requestText": "...", "inputs": {}, "decisions": ["..."], "sharpness": "sharp" | "needs answers"}',
+  'loop_draft: {"yaml": "oneLoop: 1 ..."}',
+  'workspace_draft: {"definition": {...}}',
+  'map_proposal: {"title": "...", "destination": "...", "tickets": [{"question": "...", "type": "grilling"}], "fog": ["..."]}',
+  'map_change: {"answer": "...", "gist": "...", "changes": [...]}',
+];
+
+/** Asks Grilling, once, to send a rejected reply again; the Member never sees this prompt. */
+export function retryPrompt(problem: string): string {
+  return [
+    `one-loop couldn't use your last reply: ${problem}.`,
+    "Call submit_output again with the reply you meant, fixed. Its \"data\" is a string of JSON in the shape of its kind:",
+    ...DATA_SHAPES.map((s) => `- ${s}`),
+    'To ask the Member something, use kind "question". Don\'t explain the fix; just call submit_output.',
+  ].join("\n");
 }

@@ -9,7 +9,7 @@ import { redact } from "../redact.js";
 import { GrillingCapacityError, grillingOwner, removeGrillingVolumes, startGrillingContainer, stopGrillingContainer } from "./container.js";
 import { briefsView } from "./briefs.js";
 import { checkWorkspaceDraft, draftRepos, failedBuildLog, sameRepos } from "./workspace-drafts.js";
-import { parseReply, REPLY_FIELDS } from "./replies.js";
+import { parseReply, REPLY_FIELDS, retryPrompt, type Reply } from "./replies.js";
 
 type ConversationRow = typeof schema.conversations.$inferSelect;
 type Member = { id: string; role: string };
@@ -37,6 +37,8 @@ export class GrillingService {
   /** Agent text of the turn in flight, in case it ends without submit_output. */
   private readonly chunks = new Map<string, string>();
   private readonly chains = new Map<string, Promise<void>>();
+  /** The reply Grilling was asked to send again, by Conversation, while it does. */
+  private readonly rejected = new Map<string, Reply>();
 
   constructor(private readonly deps: AppDeps) {}
 
@@ -344,8 +346,15 @@ export class GrillingService {
     const secrets = c.workspaceId ? (await this.deps.secrets.revealAll("run_secret", c.workspaceId)).map((x) => x.value) : [];
     const fallback = this.chunks.get(id) ?? "";
     this.chunks.delete(id);
+    const s = await getSettings(this.deps.db);
+    const over = c.costUsd >= capOf(s.grillingCostCapUsd, c) || turnMs >= capOf(s.grillingTimeCapMinutes, c) * 60_000;
+    // A reply sent again after it was rejected; if that one fails too, the Member sees the first.
+    const rejected = this.rejected.get(id);
+    this.rejected.delete(id);
     if (t.stopReason !== "cancelled" && !t.error) {
-      const reply = parseReply(t.output, fallback);
+      const parsed = parseReply(t.output, fallback);
+      if (parsed.problem && !rejected && !over) return this.askAgain(c, turnMs, parsed);
+      const reply = parsed.problem && rejected ? rejected : parsed;
       const data = reply.kind === "loop_draft" && reply.data ? await this.checkDraft(reply.data) : reply.kind === "workspace_draft" && reply.data ? await checkWorkspaceDraft(this.deps, reply.data) : reply.data;
       await this.note(id, "grilling", reply.kind, redact(reply.text, secrets), data ? (JSON.parse(redact(JSON.stringify(data), secrets)) as Record<string, unknown>) : null);
       if (reply.problem) await this.note(id, "system", "error", `Grilling's reply was malformed (${reply.problem}); showing its text.`);
@@ -356,11 +365,20 @@ export class GrillingService {
     } else if (t.error) {
       await this.note(id, "system", "error", `Grilling's turn failed: ${redact(t.error, secrets)}`);
     }
-    const s = await getSettings(this.deps.db);
-    const over = c.costUsd >= capOf(s.grillingCostCapUsd, c) || turnMs >= capOf(s.grillingTimeCapMinutes, c) * 60_000;
     const cap = over ? (c.extensionUsed ? "ended" : "capped") : c.cap;
     await this.deps.db.update(schema.conversations).set({ status: "idle", turnStartedAt: null, turnMs, cap, lastActivityAt: now }).where(eq(schema.conversations.id, id));
     if (over) await this.note(id, "system", "cap", cap === "ended" ? "Grilling reached its cap a second time and has ended. The draft is kept." : "Grilling reached its cost or time cap. Keep going once, or carry on with the draft.");
+  }
+
+  /** A rejected reply goes back to Grilling once, in the same session and turn, saying what was wrong. */
+  private async askAgain(c: ConversationRow, turnMs: number, rejected: Reply): Promise<void> {
+    this.rejected.set(c.id, rejected);
+    const [conv] = await this.deps.db
+      .update(schema.conversations)
+      .set({ turnMs, turnStartedAt: new Date(), turnSeq: c.turnSeq + 1 })
+      .where(eq(schema.conversations.id, c.id))
+      .returning();
+    await this.turn(conv!, retryPrompt(rejected.problem ?? "it didn't match its kind"));
   }
 
   /** A Brief update fills the Conversation's pending Brief: on the pinned Loop always, else the one Grilling names. */

@@ -1,0 +1,191 @@
+/*
+ * one-loop's design system: Tailwind v4 + shadcn/ui conventions.
+ * Raw colours live in --ui-* tokens (light on :root, dark on .dark) and reach Tailwind
+ * through @theme inline, so `bg-card`, `text-muted-foreground` and friends follow the theme.
+ * The pre-rebuild stylesheet sits in the `legacy` layer, under the utilities, until every
+ * page is rebuilt; its element rules skip anything inside [data-ui].
+ */
+@layer theme, base, legacy, components, utilities;
+@import "tailwindcss";
+@import "./styles.css" layer(legacy);
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --ui-background: #fbfbfc;
+  --ui-foreground: #0b0b0f;
+  --ui-sidebar: #f5f5f7;
+  --ui-card: #ffffff;
+  --ui-popover: #ffffff;
+  --ui-muted: #f3f3f5;
+  --ui-muted-foreground: #6b6b76;
+  --ui-subtle: #9a9aa4;
+  --ui-accent: #f1f1f4;
+  --ui-border: #e7e7eb;
+  --ui-border-strong: #d6d6dc;
+  --ui-input: #dcdce2;
+  --ui-primary: #4f46e5;
+  --ui-primary-hover: #4338ca;
+  --ui-primary-foreground: #ffffff;
+  --ui-primary-soft: rgba(79, 70, 229, 0.08);
+  --ui-violet: #7c3aed;
+  --ui-ring: rgba(79, 70, 229, 0.35);
+  --ui-success: #059669;
+  --ui-success-soft: rgba(5, 150, 105, 0.09);
+  --ui-warning: #c2610c;
+  --ui-warning-soft: rgba(217, 119, 6, 0.1);
+  --ui-destructive: #dc2626;
+  --ui-destructive-soft: rgba(220, 38, 38, 0.08);
+  --ui-info: #2563eb;
+  --ui-info-soft: rgba(37, 99, 235, 0.08);
+  --ui-shadow: 0 1px 2px rgba(15, 15, 25, 0.04), 0 1px 3px rgba(15, 15, 25, 0.05);
+  --ui-shadow-lg: 0 24px 48px -16px rgba(15, 15, 25, 0.22), 0 6px 16px -6px rgba(15, 15, 25, 0.1);
+  --ui-glow: 0 0 0 1px rgba(79, 70, 229, 0.2), 0 8px 24px -8px rgba(79, 70, 229, 0.35);
+  --ui-log: #0d0d11;
+  --ui-log-foreground: #d4d4dc;
+  --radius: 0.625rem;
+}
+
+.dark {
+  --ui-background: #08080a;
+  --ui-foreground: #ececef;
+  --ui-sidebar: #0b0b0e;
+  --ui-card: #111114;
+  --ui-popover: #151519;
+  --ui-muted: #18181c;
+  --ui-muted-foreground: #8e8e99;
+  --ui-subtle: #63636d;
+  --ui-accent: #1c1c21;
+  --ui-border: rgba(255, 255, 255, 0.075);
+  --ui-border-strong: rgba(255, 255, 255, 0.13);
+  --ui-input: rgba(255, 255, 255, 0.1);
+  --ui-primary: #6366f1;
+  --ui-primary-hover: #7477f4;
+  --ui-primary-foreground: #ffffff;
+  --ui-primary-soft: rgba(99, 102, 241, 0.14);
+  --ui-violet: #a78bfa;
+  --ui-ring: rgba(129, 140, 248, 0.45);
+  --ui-success: #34d399;
+  --ui-success-soft: rgba(52, 211, 153, 0.11);
+  --ui-warning: #fbbf24;
+  --ui-warning-soft: rgba(251, 191, 36, 0.11);
+  --ui-destructive: #f87171;
+  --ui-destructive-soft: rgba(248, 113, 113, 0.12);
+  --ui-info: #60a5fa;
+  --ui-info-soft: rgba(96, 165, 250, 0.12);
+  --ui-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --ui-shadow-lg: 0 24px 60px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --ui-glow: 0 0 0 1px rgba(129, 140, 248, 0.35), 0 10px 30px -10px rgba(99, 102, 241, 0.55);
+  --ui-log: #050507;
+  --ui-log-foreground: #c9c9d2;
+}
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-background: var(--ui-background);
+  --color-foreground: var(--ui-foreground);
+  --color-sidebar: var(--ui-sidebar);
+  --color-card: var(--ui-card);
+  --color-card-foreground: var(--ui-foreground);
+  --color-popover: var(--ui-popover);
+  --color-popover-foreground: var(--ui-foreground);
+  --color-muted: var(--ui-muted);
+  --color-muted-foreground: var(--ui-muted-foreground);
+  --color-subtle: var(--ui-subtle);
+  --color-accent: var(--ui-accent);
+  --color-accent-foreground: var(--ui-foreground);
+  --color-border: var(--ui-border);
+  --color-border-strong: var(--ui-border-strong);
+  --color-input: var(--ui-input);
+  --color-ring: var(--ui-ring);
+  --color-primary: var(--ui-primary);
+  --color-primary-hover: var(--ui-primary-hover);
+  --color-primary-foreground: var(--ui-primary-foreground);
+  --color-primary-soft: var(--ui-primary-soft);
+  --color-violet: var(--ui-violet);
+  --color-success: var(--ui-success);
+  --color-success-soft: var(--ui-success-soft);
+  --color-warning: var(--ui-warning);
+  --color-warning-soft: var(--ui-warning-soft);
+  --color-destructive: var(--ui-destructive);
+  --color-destructive-soft: var(--ui-destructive-soft);
+  --color-info: var(--ui-info);
+  --color-info-soft: var(--ui-info-soft);
+  --color-log: var(--ui-log);
+  --color-log-foreground: var(--ui-log-foreground);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --shadow-ui: var(--ui-shadow);
+  --shadow-ui-lg: var(--ui-shadow-lg);
+  --shadow-glow: var(--ui-glow);
+  --animate-pulse-dot: pulse-dot 1.8s ease-in-out infinite;
+  --animate-fade-up: fade-up 0.22s ease-out;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.85); }
+}
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* The legacy stylesheet's variables, pointed at the design tokens so old and new pages match. */
+:root, .dark {
+  --bg: var(--ui-background);
+  --panel: var(--ui-card);
+  --ink: var(--ui-foreground);
+  --ink-contrast: var(--ui-background);
+  --muted: var(--ui-muted-foreground);
+  --line: var(--ui-border);
+  --line-strong: var(--ui-border-strong);
+  --hover: var(--ui-accent);
+  --rail: var(--ui-sidebar);
+  --input: var(--ui-card);
+  --accent: var(--ui-primary);
+  --accent-hover: var(--ui-primary-hover);
+  --accent-soft: var(--ui-primary-soft);
+  --ok: var(--ui-success);
+  --ok-soft: var(--ui-success-soft);
+  --warn: var(--ui-warning);
+  --warn-soft: var(--ui-warning-soft);
+  --bad: var(--ui-destructive);
+  --bad-soft: var(--ui-destructive-soft);
+  --neutral-soft: var(--ui-muted);
+  --ring: var(--ui-ring);
+  --log-bg: var(--ui-log);
+  --log-ink: var(--ui-log-foreground);
+  --sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  * { border-color: var(--color-border); }
+  html, body, #root { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "ss01", "cv11";
+  }
+  ::selection { background: var(--ui-primary-soft); }
+  :focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+}
+
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-border-strong) transparent;
+}

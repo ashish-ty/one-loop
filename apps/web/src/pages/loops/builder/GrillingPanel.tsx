@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../../api.js";
+import { GrillingComposer } from "../../conversations/GrillingComposer.js";
 import { MessageView } from "../../conversations/MessageView.js";
 import type { ConversationView } from "../../conversations/types.js";
 interface Props<D> {
@@ -20,7 +21,7 @@ interface Props<D> {
   onDraft: (d: D, data: Record<string, unknown>) => void;
 }
 
-/** Grilling fills an editor: it asks one question at a time, or takes change requests, and writes drafts. */
+/** Grilling fills an editor: it asks its questions (a batch in a card), or takes change requests, and writes drafts. */
 export function GrillingPanel<D>({ conversationId, create, draftKind, readOnly, readOnlyText, placeholder, draft, extras, onConversation, onDraft }: Props<D>) {
   const qc = useQueryClient();
   const [text, setText] = useState("");
@@ -82,18 +83,20 @@ export function GrillingPanel<D>({ conversationId, create, draftKind, readOnly, 
         ))}
         {thinking && <div className="chat-note small muted">Grilling is thinking…</div>}
       </div>
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (text.trim()) send.mutate(text);
-        }}
-      >
-        <textarea aria-label="Message" rows={2} value={text} onChange={(e) => setText(e.target.value)} />
-        <button type="submit" className="primary" disabled={!text.trim() || Boolean(thinking) || send.isPending}>
-          Send
-        </button>
-      </form>
+      <GrillingComposer messages={conv.data?.messages ?? []} ready={!thinking && conv.data?.conversation.cap === "none"} busy={send.isPending} onSend={(t) => send.mutate(t)}>
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (text.trim()) send.mutate(text);
+          }}
+        >
+          <textarea aria-label="Message" rows={2} value={text} onChange={(e) => setText(e.target.value)} />
+          <button type="submit" className="primary" disabled={!text.trim() || Boolean(thinking) || send.isPending}>
+            Send
+          </button>
+        </form>
+      </GrillingComposer>
       {send.error && <p className="c-warn small">{send.error.message}</p>}
     </aside>
   );

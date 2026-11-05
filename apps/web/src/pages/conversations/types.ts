@@ -21,5 +21,5 @@ export interface Message {
 export interface ConversationView {
   conversation: ConversationSummary & { workspaceId: string | null; extensionUsed: boolean; costUsd: number; capUsd: number };
   messages: Message[];
-  briefs: Array<{ id: string; state: string; requestText: string; decisions: string[] }>;
+  briefs: Array<{ id: string; state: string; requestText: string; decisions: string[]; sharpness?: string; loop?: { name: string } }>;
 }

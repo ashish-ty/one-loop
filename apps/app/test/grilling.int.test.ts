@@ -82,6 +82,16 @@ describe("Grilling sessions", () => {
     expect(bad.messages.filter((m) => m.text === "Broken")).toHaveLength(1);
   });
 
+  it("take a batch from submit_output's typed questions field, as an ask-the-user tool's", async () => {
+    const id = await create();
+    const questions = [
+      { header: "Scope", question: "Which tables move first?", options: [{ label: "All at once", description: "One cut-over" }, { label: "Orders first", description: "Smaller risk" }], recommended: 1 },
+      { header: "Downtime", question: "How much downtime is fine?", options: [{ label: "None", description: "Dual writes" }, { label: "An hour", description: "Simple dump and load" }] },
+    ];
+    const v = await say(id, [reply("question", "Two things first.", { questions })]);
+    expect(last(v)).toMatchObject({ role: "grilling", kind: "question", text: "Two things first.", data: { questions: [expect.objectContaining({ header: "Scope", recommended: 1 }), expect.objectContaining({ header: "Downtime" })] } });
+  });
+
   it("ask once for a reply again when it comes without its data, and keep the fixed one", async () => {
     const id = await create();
     const fixed = reply("brief_update", "Noted.", { data: JSON.stringify({ loop: "Write a note", requestText: "Move the database to Postgres" }) });

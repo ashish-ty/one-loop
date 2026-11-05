@@ -8,6 +8,8 @@ export const REPLY_FIELDS: Record<string, string> = {
   kind: `enum:${REPLY_KINDS.join("|")}`,
   text: "string",
   suggestions: "string[]?",
+  /** A question's batch, typed in the tool's schema the way an ask-the-user tool's is. */
+  questions: "question[]?",
   data: "string?",
 };
 
@@ -101,7 +103,9 @@ export function parseReply(output: Record<string, unknown> | null, fallbackText:
   if (!output || typeof output.kind !== "string" || !(REPLY_KINDS as readonly string[]).includes(output.kind)) {
     return { kind: "text", text: fallbackText.trim() || "(Grilling didn't reply.)", data: null, problem: output ? "unknown reply kind" : null };
   }
-  const kind = output.kind as ReplyKind;
+  const typed = Array.isArray(output.questions) && output.questions.length > 0 ? output.questions : null;
+  // Questions with no data for the kind they came with are a question all the same.
+  const kind = typed && output.data === undefined ? "question" : (output.kind as ReplyKind);
   const text = replyText(output, fallbackText);
   const suggestions = Array.isArray(output.suggestions) ? output.suggestions.filter((s): s is string => typeof s === "string").slice(0, 8) : [];
   let raw: unknown = undefined;
@@ -115,6 +119,7 @@ export function parseReply(output: Record<string, unknown> | null, fallbackText:
     // Some models send the JSON itself rather than a string of it.
     raw = output.data;
   }
+  if (typed && kind === "question") raw = { ...(raw && typeof raw === "object" ? raw : {}), questions: typed };
   if (raw === undefined && kind !== "question") return { kind: "text", text, data: null, problem: `${kind} came without its data` };
   const parsed = DATA[kind].safeParse(raw);
   if (!parsed.success) return { kind: "text", text, data: null, problem: `${kind} data: ${parsed.error.issues.map((i) => `${i.path.join(".") || "data"} ${i.message}`).join("; ")}` };
@@ -124,7 +129,7 @@ export function parseReply(output: Record<string, unknown> | null, fallbackText:
 
 /** What each kind's data holds, for asking a reply again. */
 const DATA_SHAPES = [
-  'question: {"questions": [{"header": "...", "question": "...?", "options": [{"label": "...", "description": "..."}], "recommended": 0}]} (or no data for a plain question)',
+  'question: no data needed; its questions go in submit_output\'s own "questions" field, each with "header", "question", "options" [{"label", "description"}] and "recommended"',
   'brief_update: {"loop": "<Loop name>", "requestText": "...", "inputs": {}, "decisions": ["..."], "sharpness": "sharp" | "needs answers"}',
   'loop_draft: {"yaml": "oneLoop: 1 ..."}',
   'workspace_draft: {"definition": {...}}',
@@ -138,6 +143,6 @@ export function retryPrompt(problem: string): string {
     `one-loop couldn't use your last reply: ${problem}.`,
     "Call submit_output again with the reply you meant, fixed. Its \"data\" is a string of JSON in the shape of its kind:",
     ...DATA_SHAPES.map((s) => `- ${s}`),
-    'To ask the Member something, use kind "question". Don\'t explain the fix; just call submit_output.',
+    'To ask the Member something, use kind "question" with the "questions" field. Don\'t explain the fix; just call submit_output.',
   ].join("\n");
 }

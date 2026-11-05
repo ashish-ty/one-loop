@@ -15,3 +15,7 @@ Grilling used to ask one question per turn, with a few suggested answers. A requ
 - Questions in the old format (`suggestions` only) still show as chips above the message box, so existing transcripts read as before.
 - The app checks the batch: at most four questions, each with at least one option. A pick past the options is dropped. A malformed batch falls back to Grilling's text and says what was wrong, like any other bad reply.
 - A Brief carried on a question in a Loop builder, Workspace editor or Ticket Conversation is ignored.
+
+## Addendum: the questions are their own typed field of submit_output
+
+Writing the batch as a string of JSON in `data` worked for Claude, but weaker models (DeepSeek v4 Flash, through OpenRouter) wrote the questions as prose or sent a kind without its data, so the card never showed. Now the questions are their own `questions` field of `submit_output`, of the Grilling-only output type `question[]`. Its JSON Schema spells out every part of a question, as an ask-the-user tool's does. The runner checks it inside the tool call, so a bad batch is refused while the model can still fix it. `data.questions` is still read, and the typed field wins when both are given. A reply that still comes back without the data its kind needs is sent back to Grilling once, in the same session, before its text is shown. Changing the field's type means rebuilding run-base, whose runner builds the tool's schema.

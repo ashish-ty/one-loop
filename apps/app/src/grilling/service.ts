@@ -10,6 +10,7 @@ import { GrillingCapacityError, grillingOwner, removeGrillingVolumes, startGrill
 import { briefsView } from "./briefs.js";
 import { checkWorkspaceDraft, draftRepos, failedBuildLog, sameRepos } from "./workspace-drafts.js";
 import { parseReply, REPLY_FIELDS, retryPrompt, type Reply } from "./replies.js";
+import { turnFailure } from "./turn-failure.js";
 
 type ConversationRow = typeof schema.conversations.$inferSelect;
 type Member = { id: string; role: string };
@@ -363,7 +364,7 @@ export class GrillingService {
       // A Map proposal replaces Review in the wizard.
       if (reply.kind === "map_proposal" && reply.data && c.kind === "raise") await this.setStage(id, "proposed_map");
     } else if (t.error) {
-      await this.note(id, "system", "error", `Grilling's turn failed: ${redact(t.error, secrets)}`);
+      await this.note(id, "system", "error", redact(turnFailure(t.error, fallback), secrets));
     }
     const cap = over ? (c.extensionUsed ? "ended" : "capped") : c.cap;
     await this.deps.db.update(schema.conversations).set({ status: "idle", turnStartedAt: null, turnMs, cap, lastActivityAt: now }).where(eq(schema.conversations.id, id));

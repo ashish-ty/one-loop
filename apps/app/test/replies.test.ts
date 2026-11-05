@@ -32,6 +32,18 @@ describe("Grilling replies", () => {
     });
   });
 
+  it("offers the questions as their own typed field of submit_output, and takes them from there", () => {
+    expect(REPLY_FIELDS.questions).toBe("question[]?");
+    const questions = [{ header: "Scope", question: "Which tables?", options: [{ label: "All", description: "One cut-over" }, { label: "Orders", description: "Start small" }], recommended: 1 }];
+    const r = parseReply({ kind: "question", text: "Two things.", questions }, "");
+    expect(r).toMatchObject({ kind: "question", problem: null, data: { questions } });
+    // The typed field wins over the same thing written into data.
+    const both = parseReply({ kind: "question", text: "Q", questions, data: JSON.stringify({ questions: [{ question: "Old?", options: [{ label: "a" }] }], brief: { requestText: "Move to Postgres" } }) }, "");
+    expect(both.data).toMatchObject({ questions, brief: { requestText: "Move to Postgres" } });
+    // Questions sent under another kind, with none of that kind's data, are still a question.
+    expect(parseReply({ kind: "loop_draft", text: "Some questions.", questions }, "")).toMatchObject({ kind: "question", problem: null });
+  });
+
   it("refuses more than four questions, or a question without options", () => {
     const q = { question: "Which?", options: [{ label: "a" }] };
     expect(parseReply({ kind: "question", text: "Q", data: JSON.stringify({ questions: [q, q, q, q, q] }) }, "").problem).toMatch(/questions/);

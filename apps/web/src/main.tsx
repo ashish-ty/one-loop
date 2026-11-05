@@ -5,11 +5,11 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Toaster } from "@/components/ui/toaster";
-import { applyTheme, savedTheme } from "@/lib/theme";
+import { applyTheme, initialTheme } from "@/lib/theme";
 import { router } from "./router.js";
 import "./index.css";
 
-applyTheme(savedTheme());
+applyTheme(initialTheme());
 const queryClient = new QueryClient();
 
 const root = document.getElementById("root");

@@ -1,43 +1,41 @@
-export type Theme = "system" | "light" | "dark";
+export type Theme = "light" | "dark";
 
-export const THEMES: Theme[] = ["system", "light", "dark"];
 const KEY = "one-loop-theme";
 
-/** The Member's saved choice; System when nothing is saved or storage is blocked. */
-export function savedTheme(): Theme {
+/** The Member's saved choice, or null when they haven't chosen (or storage is blocked). */
+export function savedTheme(): Theme | null {
   try {
     const v = window.localStorage.getItem(KEY);
-    return v === "light" || v === "dark" ? v : "system";
+    return v === "light" || v === "dark" ? v : null;
   } catch {
-    return "system";
+    return null;
   }
 }
 
 export function saveTheme(theme: Theme): void {
   try {
-    if (theme === "system") window.localStorage.removeItem(KEY);
-    else window.localStorage.setItem(KEY, theme);
+    window.localStorage.setItem(KEY, theme);
   } catch {
     // Storage is blocked: the choice lasts for this page only.
   }
 }
 
-const prefersDark = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;
+const darkQuery = () => (typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null);
 
-export function isDark(theme: Theme): boolean {
-  return theme === "dark" || (theme === "system" && prefersDark());
+/** The saved choice, or the system's preference until there is one. */
+export function initialTheme(): Theme {
+  return savedTheme() ?? (darkQuery()?.matches ? "dark" : "light");
 }
 
 /** Puts the theme on <html>: the .dark class drives every token. */
 export function applyTheme(theme: Theme): void {
-  const dark = isDark(theme);
-  document.documentElement.classList.toggle("dark", dark);
-  document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  document.documentElement.classList.toggle("dark", theme === "dark");
+  document.documentElement.style.colorScheme = theme;
 }
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
-let current: Theme = typeof window === "undefined" ? "system" : savedTheme();
+let current: Theme = typeof window === "undefined" ? "light" : initialTheme();
 
 /** The Member picks a theme: saved, applied, and announced to every useTheme(). */
 export function setTheme(theme: Theme): void {
@@ -49,13 +47,13 @@ export function setTheme(theme: Theme): void {
 
 export function subscribeTheme(listener: Listener): () => void {
   listeners.add(listener);
-  const media = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  // Following the system means following its changes too.
+  const media = darkQuery();
+  // Until the Member chooses, the theme follows the system's.
   const onMedia = () => {
-    if (current === "system") {
-      applyTheme("system");
-      listener();
-    }
+    if (savedTheme()) return;
+    current = initialTheme();
+    applyTheme(current);
+    listener();
   };
   media?.addEventListener("change", onMedia);
   return () => {

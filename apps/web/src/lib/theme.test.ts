@@ -1,18 +1,35 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { applyTheme, savedTheme, saveTheme } from "./theme.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { applyTheme, initialTheme, savedTheme, saveTheme } from "./theme.js";
+
+const prefers = (dark: boolean) => vi.spyOn(window, "matchMedia").mockReturnValue({ matches: dark } as MediaQueryList);
 
 afterEach(() => {
   window.localStorage.clear();
   document.documentElement.className = "";
+  vi.restoreAllMocks();
 });
 
 describe("theme", () => {
-  it("defaults to System and remembers an explicit choice", () => {
-    expect(savedTheme()).toBe("system");
+  it("is Light or Dark, and remembers the choice", () => {
+    expect(savedTheme()).toBeNull();
     saveTheme("dark");
     expect(savedTheme()).toBe("dark");
-    saveTheme("system");
-    expect(window.localStorage.getItem("one-loop-theme")).toBeNull();
+    saveTheme("light");
+    expect(savedTheme()).toBe("light");
+  });
+
+  it("starts from the system's preference until one is chosen", () => {
+    prefers(true);
+    expect(initialTheme()).toBe("dark");
+    saveTheme("light");
+    expect(initialTheme()).toBe("light");
+  });
+
+  it("ignores an old System choice and anything else stored", () => {
+    window.localStorage.setItem("one-loop-theme", "system");
+    prefers(false);
+    expect(savedTheme()).toBeNull();
+    expect(initialTheme()).toBe("light");
   });
 
   it("puts the dark class on <html> for Dark and takes it off for Light", () => {

@@ -9,9 +9,9 @@
     <script>
       // Apply the saved theme before the first paint, so dark mode never flashes white.
       (function () {
-        var t = "system";
-        try { t = localStorage.getItem("one-loop-theme") || "system"; } catch (e) {}
-        var dark = t === "dark" || (t === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        var t = null;
+        try { t = localStorage.getItem("one-loop-theme"); } catch (e) {}
+        var dark = t === "dark" || (t !== "light" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
         if (dark) document.documentElement.classList.add("dark");
         document.documentElement.style.colorScheme = dark ? "dark" : "light";
       })();

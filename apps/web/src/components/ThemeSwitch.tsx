@@ -1,15 +1,14 @@
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { useTheme } from "@/hooks/use-theme";
 import type { Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 const OPTIONS: Array<{ theme: Theme; label: string; Icon: typeof Sun }> = [
-  { theme: "system", label: "System theme", Icon: Monitor },
   { theme: "light", label: "Light theme", Icon: Sun },
   { theme: "dark", label: "Dark theme", Icon: Moon },
 ];
 
-/** System / Light / Dark, remembered per browser. */
+/** Light or Dark, remembered per browser; the system's preference until one is chosen. */
 export function ThemeSwitch({ className }: { className?: string }) {
   const { theme, setTheme } = useTheme();
   return (

@@ -349,7 +349,8 @@ export class GrillingService {
       const data = reply.kind === "loop_draft" && reply.data ? await this.checkDraft(reply.data) : reply.kind === "workspace_draft" && reply.data ? await checkWorkspaceDraft(this.deps, reply.data) : reply.data;
       await this.note(id, "grilling", reply.kind, redact(reply.text, secrets), data ? (JSON.parse(redact(JSON.stringify(data), secrets)) as Record<string, unknown>) : null);
       if (reply.problem) await this.note(id, "system", "error", `Grilling's reply was malformed (${reply.problem}); showing its text.`);
-      if (reply.kind === "brief_update" && reply.data) await this.upsertBrief(c, reply.data);
+      const brief = reply.kind === "brief_update" ? reply.data : reply.kind === "question" && c.kind === "raise" ? (reply.data?.brief as Record<string, unknown> | undefined) : null;
+      if (brief) await this.upsertBrief(c, brief);
       // A Map proposal replaces Review in the wizard.
       if (reply.kind === "map_proposal" && reply.data && c.kind === "raise") await this.setStage(id, "proposed_map");
     } else if (t.error) {

@@ -79,6 +79,25 @@ describe("Grilling sessions", () => {
     ]);
   });
 
+  it("ask a batch of questions that carries the Brief so far, only when grilling a request to raise", async () => {
+    const questions = [
+      { header: "Tone", question: "Which tone?", options: [{ label: "Warm" }, { label: "Formal" }], recommended: 0 },
+      { header: "Length", question: "How long?", options: [{ label: "One line" }, { label: "A page" }] },
+    ];
+    const brief = { loop: "Write a note", requestText: "Write a hello note", decisions: ["In English"] };
+    const data = JSON.stringify({ questions, brief });
+
+    const raise = await create();
+    const v = await say(raise, [reply("question", "Two things.", { data })]);
+    expect(last(v)).toMatchObject({ kind: "question", data: { questions: [expect.objectContaining({ header: "Tone", recommended: 0 }), expect.objectContaining({ header: "Length" })] } });
+    expect(v.briefs).toEqual([expect.objectContaining({ state: "pending", requestText: "Write a hello note", decisions: ["In English"], sharpness: "needs answers" })]);
+
+    const builder = await create({ kind: "loop_builder", title: "Builder" });
+    const b = await say(builder, [reply("question", "Two things.", { data })]);
+    expect(last(b)).toMatchObject({ kind: "question" });
+    expect(b.briefs).toEqual([]);
+  });
+
   it("take a turn only when the Member writes, one at a time", async () => {
     const id = await create();
     const first = await send(id, `Slow.\n${script([{ run: "sleep 2" }, reply("question", "Done?")])}`);

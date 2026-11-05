@@ -11,20 +11,47 @@ export const REPLY_FIELDS: Record<string, string> = {
   data: "string?",
 };
 
+const SHARPNESS = z.enum(["sharp", "needs answers"]);
+
+const BRIEF_UPDATE = z.object({
+  loop: z.string().max(120).optional(),
+  requestText: z.string().min(1).max(50_000),
+  inputs: z.record(z.unknown()).default({}),
+  decisions: z.array(z.string().max(2000)).max(100).default([]),
+  sharpness: SHARPNESS.default("sharp"),
+  /** Which of the Conversation's pending Briefs, from 0; past the end starts another. */
+  index: z.number().int().min(0).max(20).optional(),
+  /** Drafting a Map's Briefs: the Ticket numbers its decisions came from. */
+  tickets: z.array(z.number().int().min(1)).max(100).optional(),
+});
+
+export const MAX_QUESTIONS = 4;
+
+/** One of a batch of questions: a short header, the question, its options and the one Grilling would pick. */
+const ASKED_QUESTION = z
+  .object({
+    header: z.string().max(40).default(""),
+    question: z.string().min(1).max(2000),
+    options: z.array(z.object({ label: z.string().min(1).max(300), description: z.string().max(1000).optional() })).min(1).max(6),
+    recommended: z.number().int().min(0).optional(),
+  })
+  .transform(({ recommended, ...q }) => (recommended !== undefined && recommended < q.options.length ? { ...q, recommended } : q));
+
 const DATA: Record<ReplyKind, z.ZodTypeAny> = {
-  /** noFit: no Loop fits; the wizard offers Draft a Loop or Do a task. */
-  question: z.object({ noFit: z.boolean().optional() }).passthrough().optional(),
-  brief_update: z.object({
-    loop: z.string().max(120).optional(),
-    requestText: z.string().min(1).max(50_000),
-    inputs: z.record(z.unknown()).default({}),
-    decisions: z.array(z.string().max(2000)).max(100).default([]),
-    sharpness: z.enum(["sharp", "needs answers"]).default("sharp"),
-    /** Which of the Conversation's pending Briefs, from 0; past the end starts another. */
-    index: z.number().int().min(0).max(20).optional(),
-    /** Drafting a Map's Briefs: the Ticket numbers its decisions came from. */
-    tickets: z.array(z.number().int().min(1)).max(100).optional(),
-  }),
+  /**
+   * noFit: no Loop fits; the wizard offers Draft a Loop or Do a task.
+   * questions: everything Grilling can ask now, answered together in one message.
+   * brief: the Brief so far, so the Member watches it sharpen while answering.
+   */
+  question: z
+    .object({
+      noFit: z.boolean().optional(),
+      questions: z.array(ASKED_QUESTION).max(MAX_QUESTIONS).optional(),
+      brief: BRIEF_UPDATE.extend({ sharpness: SHARPNESS.default("needs answers") }).optional(),
+    })
+    .passthrough()
+    .optional(),
+  brief_update: BRIEF_UPDATE,
   loop_draft: z.object({ yaml: z.string().min(1).max(200_000) }),
   workspace_draft: z.object({ definition: z.record(z.unknown()) }),
   map_proposal: z.object({
@@ -48,6 +75,18 @@ export interface Reply {
   problem: string | null;
 }
 
+type QuestionData = { noFit?: boolean; questions?: unknown[]; brief?: Record<string, unknown> };
+
+/** A question's stored data: its suggestions, plus noFit, the batch and the Brief so far when given. */
+function questionData(suggestions: string[], d: QuestionData | undefined): Record<string, unknown> {
+  return {
+    suggestions,
+    ...(d?.noFit ? { noFit: true } : {}),
+    ...(d?.questions?.length ? { questions: d.questions } : {}),
+    ...(d?.brief ? { brief: d.brief } : {}),
+  };
+}
+
 /** Turns a Grilling turn's output into a stored reply; bad data keeps the text and says what was wrong. */
 export function parseReply(output: Record<string, unknown> | null, fallbackText: string): Reply {
   if (!output || typeof output.kind !== "string" || !(REPLY_KINDS as readonly string[]).includes(output.kind)) {
@@ -66,6 +105,6 @@ export function parseReply(output: Record<string, unknown> | null, fallbackText:
   }
   const parsed = DATA[kind].safeParse(raw);
   if (!parsed.success) return { kind: "text", text, data: null, problem: `${kind} data: ${parsed.error.issues.map((i) => `${i.path.join(".") || "data"} ${i.message}`).join("; ")}` };
-  const data = kind === "question" ? { suggestions, ...((parsed.data as { noFit?: boolean } | undefined)?.noFit ? { noFit: true } : {}) } : (parsed.data as Record<string, unknown>);
+  const data = kind === "question" ? questionData(suggestions, parsed.data as QuestionData | undefined) : (parsed.data as Record<string, unknown>);
   return { kind, text, data, problem: null };
 }

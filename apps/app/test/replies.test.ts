@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validateOutput } from "@one-loop/domain";
 import { parseReply, REPLY_FIELDS } from "../src/grilling/replies.js";
-import { installSkillsScript } from "../src/grilling/skills.js";
+import { GRILLING_SKILL, installSkillsScript } from "../src/grilling/skills.js";
 
 describe("Grilling replies", () => {
   it("is a valid submit_output schema", () => {
@@ -13,6 +13,39 @@ describe("Grilling replies", () => {
     expect(parseReply({ kind: "question", text: "Which?", suggestions: ["a", "b", 3] }, "")).toEqual({ kind: "question", text: "Which?", data: { suggestions: ["a", "b"] }, problem: null });
     expect(parseReply({ kind: "brief_update", text: "Brief", data: JSON.stringify({ requestText: "Do it" }) }, "").data).toEqual({ requestText: "Do it", inputs: {}, decisions: [], sharpness: "sharp" });
     expect(parseReply({ kind: "loop_draft", text: "Loop", data: JSON.stringify({ yaml: "oneLoop: 1" }) }, "").kind).toBe("loop_draft");
+  });
+
+  it("parses a batch of up to four questions, each with options and a recommended pick", () => {
+    const questions = [
+      { header: "Endpoints", question: "Which endpoints?", options: [{ label: "All", description: "Every public one" }, { label: "Auth only" }], recommended: 0 },
+      { question: "Per key or per IP?", options: [{ label: "Key" }, { label: "IP" }], recommended: 7 },
+    ];
+    const r = parseReply({ kind: "question", text: "A few questions.", data: JSON.stringify({ questions }) }, "");
+    expect(r.problem).toBeNull();
+    expect(r.data).toEqual({
+      suggestions: [],
+      questions: [
+        { header: "Endpoints", question: "Which endpoints?", options: [{ label: "All", description: "Every public one" }, { label: "Auth only" }], recommended: 0 },
+        // A pick past the options is dropped; a missing header is blank.
+        { header: "", question: "Per key or per IP?", options: [{ label: "Key" }, { label: "IP" }] },
+      ],
+    });
+  });
+
+  it("refuses more than four questions, or a question without options", () => {
+    const q = { question: "Which?", options: [{ label: "a" }] };
+    expect(parseReply({ kind: "question", text: "Q", data: JSON.stringify({ questions: [q, q, q, q, q] }) }, "").problem).toMatch(/questions/);
+    expect(parseReply({ kind: "question", text: "Q", data: JSON.stringify({ questions: [{ question: "Which?", options: [] }] }) }, "").problem).toMatch(/options/);
+  });
+
+  it("lets a question carry the Brief so far, needing answers unless it says otherwise", () => {
+    const r = parseReply({ kind: "question", text: "Q", data: JSON.stringify({ questions: [{ question: "Which?", options: [{ label: "a" }] }], brief: { requestText: "Add limits", decisions: ["Per key"] } }) }, "");
+    expect(r.data?.brief).toEqual({ requestText: "Add limits", inputs: {}, decisions: ["Per key"], sharpness: "needs answers" });
+  });
+
+  it("tells Grilling to batch its questions", () => {
+    expect(GRILLING_SKILL).toMatch(/up to four/);
+    expect(GRILLING_SKILL).toContain('"recommended"');
   });
 
   it("falls back to text, saying what was wrong", () => {

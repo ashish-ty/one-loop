@@ -67,10 +67,11 @@ export function LoopBuilder({ id, conversationId: fromWizard = null }: { id: str
   const [turnDown, setTurnDown] = useState("");
   const save = useMutation({
     mutationFn: async (home: "personal" | "catalog") => {
-      // Opened from the wizard: save through the Conversation, which pins the Brief to the saved version.
+      // Opened from a chat: save through the Conversation, which records it there and, in the wizard, pins the Brief to it.
       if (fromWizard) {
-        await api(`/api/conversations/${fromWizard}/save-loop`, { method: "POST", body: { home, definition: draft } });
-        return `wizard:${fromWizard}`;
+        const saved = await api<{ loopId: string; conversationKind: string }>(`/api/conversations/${fromWizard}/save-loop`, { method: "POST", body: { home, definition: draft } });
+        // Back to the wizard from a Raise Conversation; from any other chat, to the saved Loop.
+        return saved.conversationKind === "raise" ? `wizard:${fromWizard}` : saved.loopId;
       }
       const loop = page.data?.loop;
       const ownsPersonal = loop?.home === "personal" && loop.ownerId === me.data?.member.id;

@@ -98,10 +98,13 @@ function replyText(output: Record<string, unknown>, fallbackText: string): strin
   return SAYS_SOMETHING.test(own) ? own : fallbackText.trim() || own;
 }
 
+/** The problem with a turn that ended without calling submit_output: weaker models write their reply as prose. */
+export const NO_OUTPUT = "it never called submit_output";
+
 /** Turns a Grilling turn's output into a stored reply; bad data keeps the text and says what was wrong. */
 export function parseReply(output: Record<string, unknown> | null, fallbackText: string): Reply {
   if (!output || typeof output.kind !== "string" || !(REPLY_KINDS as readonly string[]).includes(output.kind)) {
-    return { kind: "text", text: fallbackText.trim() || "(Grilling didn't reply.)", data: null, problem: output ? "unknown reply kind" : null };
+    return { kind: "text", text: fallbackText.trim() || "(Grilling didn't reply.)", data: null, problem: output ? "unknown reply kind" : NO_OUTPUT };
   }
   const typed = Array.isArray(output.questions) && output.questions.length > 0 ? output.questions : null;
   // Questions with no data for the kind they came with are a question all the same.

@@ -4,6 +4,7 @@ import { member } from "../auth/plugin.js";
 import type { AppDeps } from "../context.js";
 import { fail, typed } from "../http.js";
 import { changeBriefLoop, discardBrief, raiseAllPending, raiseBrief, updateBrief } from "./briefs.js";
+import { cardsFor, runDraftAction } from "./draft-actions.js";
 import { saveDraftedLoop } from "./loop-drafts.js";
 import { CONVERSATION_KINDS, GrillingError } from "./service.js";
 
@@ -29,7 +30,19 @@ export async function conversationRoutes(app: FastifyInstance, deps: AppDeps): P
     async (req, reply) => reply.code(201).send({ conversation: await g.create(member(req), req.body) }),
   );
 
-  r.get("/api/conversations/:id", { config: { access: "grilling.use" }, schema: { params: idParams } }, (req, reply) => handle(reply, () => g.get(req.params.id, member(req))));
+  r.get("/api/conversations/:id", { config: { access: "grilling.use" }, schema: { params: idParams } }, (req, reply) =>
+    handle(reply, async () => {
+      const view = await g.get(req.params.id, member(req));
+      return { ...view, cards: await cardsFor(deps, view, member(req).role) };
+    }),
+  );
+
+  // A Draft action the Member clicked on one of Grilling's drafts (ADR 0036).
+  r.post(
+    "/api/conversations/:id/messages/:messageId/actions/:action",
+    { config: { access: "grilling.use" }, schema: { params: idParams.extend({ messageId: z.string().uuid(), action: z.string().regex(/^[a-z_]{1,40}$/) }) } },
+    (req, reply) => handle(reply, async () => reply.code(201).send(await runDraftAction(deps, req.params.id, req.params.messageId, req.params.action, member(req)))),
+  );
 
   r.post("/api/conversations/:id/messages", { config: { access: "grilling.use" }, schema: { params: idParams, body: z.object({ text: z.string().trim().min(1).max(20_000), draft: z.unknown().optional(), attachBuildLog: z.boolean().optional() }) } }, (req, reply) =>
     handle(reply, async () => {

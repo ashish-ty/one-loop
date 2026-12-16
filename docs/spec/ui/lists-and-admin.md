@@ -10,6 +10,8 @@ Every Run on the Instance ([Roles](https://github.com/ashish-ty/one-loop/issues/
 
 Your Conversations, newest first, with where each lives (Raise, Loop builder, Workspace editor, Ticket), its pending Briefs, and the Runs and Map it raised. **Drafts** is a filter: pending Briefs or unfinished Grilling ([Raise wizard](https://github.com/ashish-ty/one-loop/issues/28)). Opening one restores it where it lives. Rows say when idle retention will delete them, unless an open Run or Map holds them.
 
+In a Conversation, the newest valid Loop draft carries its **Draft actions** (ADR 0036): **Save as personal Loop**, **Publish to catalog** (Builders and Admins) and **Open in builder**. Once the Conversation has saved a Loop, a later draft asks **Update ‹Loop›** or **Save as new**. Older drafts show as superseded. What was saved shows on the card with a link, and as a note in the transcript.
+
 ## Loops
 
 The Catalog (Starter Loops first, hidden ones only for Admins) and your Personal Loops. Each Loop has a page: description, inputs, the track read-only, versions, recent Runs, and **Raise** (opens the wizard pinned), **Open in builder** and, for Starter Loops, **Copy to edit**. Builders and Admins also get **New Loop** and **Import YAML** ([Loop builder](https://github.com/ashish-ty/one-loop/issues/17)).

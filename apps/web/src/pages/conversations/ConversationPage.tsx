@@ -11,6 +11,7 @@ import { api, ApiError } from "../../api.js";
 import { BriefPanel } from "../raise/BriefPanel.js";
 import { ChatLayout, Transcript } from "./ChatLayout.js";
 import { Composer } from "./Composer.js";
+import { DraftActionsFor } from "./DraftActionsFor.js";
 import { GrillingComposer } from "./GrillingComposer.js";
 import { MessageView, Thinking } from "./MessageView.js";
 import { askTitle } from "./rename.js";
@@ -117,9 +118,17 @@ export function ConversationPage({ id }: { id: string }) {
     >
       <Transcript>
         {messages.length === 0 && <p className="m-auto text-[13px] text-muted-foreground">Write what you'd like to get done. Grilling asks until it's sharp.</p>}
-        {messages.map((m) => (
-          <MessageView key={m.id} m={m} onSuggest={(s) => send.mutate(s)} />
-        ))}
+        {messages.map((m) => {
+          const card = page.data.cards?.[m.id];
+          return (
+            <MessageView
+              key={m.id}
+              m={m}
+              onSuggest={(s) => send.mutate(s)}
+              footer={card && <DraftActionsFor conversationId={id} messageId={m.id} card={card} onSend={(t) => send.mutate(t)} onChange={refresh} />}
+            />
+          );
+        })}
         {c.status !== "idle" && <Thinking />}
       </Transcript>
     </ChatLayout>

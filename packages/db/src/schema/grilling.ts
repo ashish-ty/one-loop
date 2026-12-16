@@ -52,7 +52,7 @@ export const conversationMessages = pgTable(
       .references(() => conversations.id, { onDelete: "cascade" }),
     /** member, grilling, system. */
     role: text("role").notNull(),
-    /** text, question, brief_update, loop_draft, workspace_draft, map_proposal, map_change, cap, error. */
+    /** text, question, brief_update, loop_draft, workspace_draft, map_proposal, map_change, cap, error, draft_action (a Draft action's outcome, ADR 0036). */
     kind: text("kind").notNull().default("text"),
     text: text("text").notNull().default(""),
     data: jsonb("data").$type<Record<string, unknown>>(),

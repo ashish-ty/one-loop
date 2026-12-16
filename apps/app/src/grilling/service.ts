@@ -13,8 +13,9 @@ import { briefsView } from "./briefs.js";
 import { capOf, sessionBudgetUsd } from "./budget.js";
 import { addMeteredCost, nativeBudgetUsd, totalCost } from "../proxy/cost-meter.js";
 import { checkWorkspaceDraft, draftRepos, failedBuildLog, sameRepos } from "./workspace-drafts.js";
-import { parseReply, REPLY_FIELDS, retryPrompt, type Reply } from "./replies.js";
+import { NO_OUTPUT, parseReply, REPLY_FIELDS, retryPrompt, type Reply } from "./replies.js";
 import { turnFailure } from "./turn-failure.js";
+import { OUTCOME_KIND } from "./draft-outcomes.js";
 
 
 type ConversationRow = typeof schema.conversations.$inferSelect;
@@ -232,6 +233,7 @@ export class GrillingService {
       .where(and(eq(schema.conversations.id, id), eq(schema.conversations.status, "idle")))
       .returning();
     if (!claimed.length) throw new GrillingError(409, "busy", "Grilling is still answering.");
+    const outcomes = await this.outcomesSinceLastMessage(id);
     await this.note(id, "member", "text", text);
     let conv = claimed[0]!;
     // The Workspace editor's draft Repositories are what Grilling reads; a change restarts its container.
@@ -239,7 +241,14 @@ export class GrillingService {
     const reposChanged = repos !== null && !sameRepos(repos, c.repos);
     if (reposChanged) [conv] = await this.deps.db.update(schema.conversations).set({ repos }).where(eq(schema.conversations.id, id)).returning() as [ConversationRow];
     const buildLog = opts.attachBuildLog && c.workspaceId ? await failedBuildLog(this.deps, c.workspaceId) : null;
-    void this.serial(id, () => this.turn(conv, text, { draft: opts.draft, reposChanged, buildLog }));
+    void this.serial(id, () => this.turn(conv, text, { draft: opts.draft, reposChanged, buildLog, outcomes }));
+  }
+
+  /** Draft actions the Member took since they last wrote, which Grilling hears about with their next words. */
+  private async outcomesSinceLastMessage(id: string): Promise<string | null> {
+    const rows = await this.deps.db.select({ role: schema.conversationMessages.role, kind: schema.conversationMessages.kind, text: schema.conversationMessages.text }).from(schema.conversationMessages).where(eq(schema.conversationMessages.conversationId, id)).orderBy(asc(schema.conversationMessages.at));
+    const since = rows.slice(rows.findLastIndex((m) => m.role === "member") + 1).filter((m) => m.kind === OUTCOME_KIND);
+    return since.length ? `# What the Member did since\n${since.map((m) => `- ${m.text}`).join("\n")}` : null;
   }
 
   /** The editor's draft as Grilling should see it: a Loop as YAML when it parses, else JSON. */
@@ -262,8 +271,8 @@ export class GrillingService {
     return { yaml, definition, errors, warnings };
   }
 
-  private async turn(conv: ConversationRow, text: string, extra: { draft?: unknown; reposChanged?: boolean; buildLog?: string | null } = {}): Promise<void> {
-    const { draft, reposChanged, buildLog } = extra;
+  private async turn(conv: ConversationRow, text: string, extra: { draft?: unknown; reposChanged?: boolean; buildLog?: string | null; outcomes?: string | null } = {}): Promise<void> {
+    const { draft, reposChanged, buildLog, outcomes } = extra;
     try {
       if (reposChanged && conv.containerId) {
         await stopGrillingContainer(this.deps, conv.id);
@@ -277,7 +286,7 @@ export class GrillingService {
       if (fresh) await startGrillingContainer(this.deps, conv);
       const s = await getSettings(this.deps.db);
       // A new session gets its bearings after the Member's words: where it is, the catalog, the chat so far.
-      const said = [text, draft === undefined ? "" : this.draftSection(conv.kind, draft), buildLog ?? ""].filter(Boolean).join("\n\n");
+      const said = [text, draft === undefined ? "" : this.draftSection(conv.kind, draft), buildLog ?? "", outcomes ?? ""].filter(Boolean).join("\n\n");
       const prompt = conv.sessionId ? said : `# The Member\n${said}\n\n${await this.context(conv)}`;
       const turn: TurnSpec = {
         turnId: `${conv.id}.${conv.turnSeq}`,
@@ -381,7 +390,8 @@ export class GrillingService {
       const reply = parsed.problem && rejected ? rejected : parsed;
       const data = reply.kind === "loop_draft" && reply.data ? await this.checkDraft(reply.data) : reply.kind === "workspace_draft" && reply.data ? await checkWorkspaceDraft(this.deps, reply.data) : reply.data;
       await this.note(id, "grilling", reply.kind, redact(reply.text, secrets), data ? (JSON.parse(redact(JSON.stringify(data), secrets)) as Record<string, unknown>) : null);
-      if (reply.problem) await this.note(id, "system", "error", `Grilling's reply was malformed (${reply.problem}); showing its text.`);
+      if (reply.problem === NO_OUTPUT) await this.note(id, "system", "error", "Grilling answered without its structured reply, so nothing in it (such as a draft) was kept. Ask again, or switch Grilling to a stronger model.");
+      else if (reply.problem) await this.note(id, "system", "error", `Grilling's reply was malformed (${reply.problem}); showing its text.`);
       const brief = reply.kind === "brief_update" ? reply.data : reply.kind === "question" && c.kind === "raise" ? (reply.data?.brief as Record<string, unknown> | undefined) : null;
       if (brief) await this.upsertBrief(c, brief);
       // A Map proposal replaces Review in the wizard.

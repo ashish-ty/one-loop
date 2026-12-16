@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateOutput } from "@one-loop/domain";
-import { parseReply, REPLY_FIELDS, retryPrompt } from "../src/grilling/replies.js";
+import { NO_OUTPUT, parseReply, REPLY_FIELDS, retryPrompt } from "../src/grilling/replies.js";
 import { GRILLING_SKILL, installSkillsScript } from "../src/grilling/skills.js";
 
 describe("Grilling replies", () => {
@@ -60,8 +60,13 @@ describe("Grilling replies", () => {
     expect(GRILLING_SKILL).toContain('"recommended"');
   });
 
+  it("tells Grilling to answer a request to save a Loop by sending its draft again", () => {
+    expect(GRILLING_SKILL).toMatch(/send the latest loop_draft again/);
+    expect(GRILLING_SKILL).toMatch(/never write a draft as prose/i);
+  });
+
   it("falls back to text, saying what was wrong", () => {
-    expect(parseReply(null, "just words")).toEqual({ kind: "text", text: "just words", data: null, problem: null });
+    expect(parseReply({ kind: "nonsense", text: "x" }, "just words")).toMatchObject({ kind: "text", text: "just words", problem: "unknown reply kind" });
     expect(parseReply({ kind: "map_proposal", text: "Map", data: "{" }, "")).toMatchObject({ kind: "text", text: "Map", problem: "map_proposal data isn't JSON" });
     expect(parseReply({ kind: "brief_update", text: "B", data: JSON.stringify({}) }, "").problem).toMatch(/requestText/);
   });
@@ -69,6 +74,11 @@ describe("Grilling replies", () => {
   it("says a kind that needs data came without any, as weaker models do", () => {
     expect(parseReply({ kind: "brief_update", text: "." }, "").problem).toBe("brief_update came without its data");
     expect(parseReply({ kind: "loop_draft", text: "Questions…" }, "").problem).toBe("loop_draft came without its data");
+  });
+
+  it("says a turn that never called submit_output came without one, so it is asked again", () => {
+    expect(parseReply(null, "oneLoop: 1\nname: Prose draft")).toEqual({ kind: "text", text: "oneLoop: 1\nname: Prose draft", data: null, problem: NO_OUTPUT });
+    expect(retryPrompt(NO_OUTPUT)).toMatch(/Call submit_output/);
   });
 
   it("takes data given as an object as well as a JSON string", () => {

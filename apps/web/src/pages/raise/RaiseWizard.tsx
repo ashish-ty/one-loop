@@ -147,7 +147,7 @@ export function RaiseWizard({ id }: { id: string }) {
       {c.stage === "proposed_map" && proposal ? (
         <ProposedMapStage key={proposal.at} id={id} proposal={proposal.data as never} onChange={refresh} />
       ) : c.stage === "new_loop" ? (
-        <NewLoopStage id={id} status={c.status} messages={messages} onChange={refresh} />
+        <NewLoopStage id={id} status={c.status} messages={messages} cards={page.data.cards} onChange={refresh} />
       ) : (
         <ReviewStage id={id} briefs={briefs.filter((b) => b.state !== "discarded")} pinned={Boolean(c.pinnedLoopId)} onChange={refresh} />
       )}

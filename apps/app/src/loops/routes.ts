@@ -6,12 +6,11 @@ import { audit } from "../audit.js";
 import { member } from "../auth/plugin.js";
 import type { AppDeps } from "../context.js";
 import { fail, typed } from "../http.js";
-import { deploys, holdBriefs, openRequestFor, raiseCatalogRequest } from "./catalog.js";
+import { deploys, openRequestFor, raiseCatalogRequest } from "./catalog.js";
+import { DEFAULT_GRILLING, GRILLING_REFUSAL, saveLoopVersion } from "./save-version.js";
 import { appendVersion, checkDefinition, createLoop, listVisible, loopResolver, nameTaken, versionsOf, visibleTo, type LoopRow } from "./service.js";
 
 const idParams = z.object({ id: z.string().uuid() });
-const DEFAULT_GRILLING = "optional";
-const GRILLING_REFUSAL = "Only Builders and Admins set a Loop's Grilling setting.";
 const versionParams = idParams.extend({ version: z.coerce.number().int().min(1) });
 
 function summary(loop: LoopRow, definition: Record<string, unknown>, savedAt: Date) {
@@ -31,13 +30,6 @@ function summary(loop: LoopRow, definition: Record<string, unknown>, savedAt: Da
   };
 }
 
-/** Who may save a new version of this Loop. Starter Loops are read-only for everyone. */
-function saveRefusal(loop: LoopRow, me: { id: string; role: "contributor" | "builder" | "admin" }): string | null {
-  if (loop.home === "starter") return "Starter Loops are read-only. Copy to edit.";
-  if (loop.home === "personal" && loop.ownerId !== me.id) return "Only its owner saves a Personal Loop.";
-  if (loop.home === "catalog" && !can(me.role, "loop.publish")) return "Only Builders and Admins edit Catalog Loops.";
-  return null;
-}
 
 export async function loopRoutes(app: FastifyInstance, deps: AppDeps): Promise<void> {
   const r = typed(app);
@@ -136,21 +128,9 @@ export async function loopRoutes(app: FastifyInstance, deps: AppDeps): Promise<v
     const me = member(req);
     const loop = await load(req.params.id);
     if (!loop || !visibleTo(loop, me)) return fail(reply, 404, "not_found", "No such Loop.");
-    const refusal = saveRefusal(loop, me);
-    if (refusal) return fail(reply, 403, "forbidden", refusal);
-    const checked = await checkDefinition(db, req.body.definition);
-    if (!checked.definition || checked.errors.length) return reply.code(400).send({ error: "invalid_loop", message: checked.errors.join(" "), errors: checked.errors });
-    const def = checked.definition;
-    if (!can(me.role, "loop.setGrilling")) {
-      const before = (await loadVersion(loop.id, loop.latestVersion))?.definition as { grilling?: string } | undefined;
-      if (def.grilling !== (before?.grilling ?? DEFAULT_GRILLING)) return fail(reply, 403, "forbidden", GRILLING_REFUSAL);
-    }
-    if (await nameTaken(db, def.name, loop.home, loop.ownerId, loop.id)) return fail(reply, 409, "name_taken", `A Loop named ${def.name} already exists there.`);
-    const version = await db.transaction((tx) => appendVersion(tx, loop.id, def, me.id));
-    await audit(db, { actorId: me.id, action: "loop.saved", recordType: "loop", recordId: loop.id, details: { name: def.name, version: version.version } });
-    const catalogRequestId = deploys(def) ? await raiseCatalogRequest(db, loop, version.id, me) : null;
-    if (catalogRequestId) await holdBriefs(db, loop.id);
-    return { version: version.version, warnings: checked.warnings, catalogRequestId };
+    const saved = await saveLoopVersion(db, loop, me, req.body.definition);
+    if (!saved.ok) return saved.errors ? reply.code(saved.status).send({ error: saved.code, message: saved.message, errors: saved.errors }) : fail(reply, saved.status, saved.code, saved.message);
+    return { version: saved.version, warnings: saved.warnings, catalogRequestId: saved.catalogRequestId };
   });
 
   r.get("/api/loops/:id/versions/:version/export", { config: { access: "loop.importExport" }, schema: { params: versionParams } }, async (req, reply) => {

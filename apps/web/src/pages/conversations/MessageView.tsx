@@ -71,7 +71,7 @@ function GrillingAvatar() {
 }
 
 /** One transcript entry: the Member's words, Grilling's structured reply, or a system note. */
-export function MessageView({ m, onSuggest }: { m: Message; onSuggest: (text: string) => void }) {
+export function MessageView({ m, onSuggest, footer }: { m: Message; onSuggest: (text: string) => void; footer?: ReactNode }) {
   if (m.role === "system") {
     const bad = m.kind === "error" || m.kind === "cap";
     return (
@@ -104,6 +104,7 @@ export function MessageView({ m, onSuggest }: { m: Message; onSuggest: (text: st
               {kind.label}
             </div>
             <Data m={m} />
+            {footer}
           </div>
         )}
         {batch.length > 0 && (

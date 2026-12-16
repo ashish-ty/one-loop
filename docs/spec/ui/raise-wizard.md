@@ -22,9 +22,9 @@ A focused full-screen flow, one Conversation, in four stages: **Pick a Loop → 
 
 ## 3. New Loop (only when drafting)
 
-- Grilling's draft shows as a summary card: inputs, steps, Proofs, Stop rules.
-- **Edit in builder** opens the full-page Loop builder on the **same Conversation**. **Save** there returns to the wizard, with the Brief on the saved version.
-- Anyone may **Save as Personal**. Builders and Admins may also **Save to Catalog**. Grilling then fills that Loop's inputs, and the Run pins the saved version.
+- Grilling's draft shows as a summary card: inputs, steps, Proofs, Stop rules. Under it are the newest valid draft's **Draft actions** (ADR 0036), the same ones the Conversation page shows.
+- **Open in builder** opens the full-page Loop builder on the **same Conversation**. **Save** there returns to the wizard, with the Brief on the saved version.
+- Anyone may **Save as personal Loop**. Builders and Admins may also **Publish to catalog**. Grilling then fills that Loop's inputs, and the Run pins the saved version. A draft that doesn't validate lists its errors and offers **Ask Grilling to fix**.
 - A drafted **Environment deploy** step saved as Personal by a Contributor raises a **Catalog request** to every Builder and Admin. The Brief waits as **Waiting for Catalog**; the Member may change its Loop or discard it. Published, it re-pins to the Catalog version. Turned down or lapsed (7 days), the Brief card says so with the note.
 
 ## 4. Review

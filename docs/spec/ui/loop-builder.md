@@ -2,7 +2,7 @@
 
 Sources: [Loop builder](https://github.com/ashish-ty/one-loop/issues/17) (variant C, "Chat-first track"), [Loops](https://github.com/ashish-ty/one-loop/issues/8), [Roles](https://github.com/ashish-ty/one-loop/issues/12), [Starter Loops](https://github.com/ashish-ty/one-loop/issues/21), [ADR 0025](../../adr/0025-inbox-carries-catalog-requests-to-builders.md). Rules it enforces are in [Loops](../loops.md#saving-and-validation).
 
-**Grilling-first, full page only.** Reached from the Loops list, a Loop's page, a Catalog request, and the Raise wizard's **Edit in builder** (which carries the Conversation and returns on save).
+**Grilling-first, full page only.** Reached from the Loops list, a Loop's page, a Catalog request, and the **Open in builder** Draft action on a Grilling draft (which carries the Conversation; on save it returns to the Raise wizard, or from any other Conversation opens the saved Loop).
 
 ## Layout
 

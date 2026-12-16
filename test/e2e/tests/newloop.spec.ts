@@ -40,7 +40,7 @@ test("Grilling on a Starter Loop says to copy it first", async ({ page }) => {
   await expect(page.getByText("Starter Loops are read-only. Copy to edit, and Grilling can change your copy.")).toBeVisible();
 });
 
-test("drafting a Loop from the wizard: Edit in builder and back keeps one Conversation, with the Brief on the saved version", async ({ page }) => {
+test("drafting a Loop from the wizard: Open in builder and back keeps one Conversation, with the Brief on the saved version", async ({ page }) => {
   test.setTimeout(300_000);
   await ensureNotesWorkspace(page);
   await page.getByRole("link", { name: "＋ Raise" }).click();
@@ -55,7 +55,7 @@ test("drafting a Loop from the wizard: Edit in builder and back keeps one Conver
 
   const card = page.getByRole("article", { name: "Loop draft" });
   await expect(card).toContainText("Attic tidy", { timeout: 120_000 });
-  await card.getByRole("button", { name: "Edit in builder" }).click();
+  await card.getByRole("button", { name: "Open in builder" }).click();
   await expect(page).toHaveURL(new RegExp(`/loops/new\\?conversation=.*${conversation}`));
   await expect(page.getByLabel("Track").getByRole("button", { name: /Tidy/ })).toBeVisible();
   await page.getByRole("button", { name: "Save as Personal" }).click();
@@ -63,4 +63,23 @@ test("drafting a Loop from the wizard: Edit in builder and back keeps one Conver
   await expect(page).toHaveURL(new RegExp(`/raise/${conversation}$`));
   await page.getByRole("button", { name: "Skip to review" }).click();
   await expect(page.getByRole("article", { name: "Brief" })).toContainText("Attic tidy v1");
+});
+
+test("a Loop drafted in a Conversation is saved from the chat with a Draft action and shows in Loops", async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.goto("/conversations");
+  await page.getByRole("button", { name: "New conversation" }).click();
+  await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]{36}/);
+  await page.getByLabel("Message").fill(`A Loop that sweeps the porch.\n${script([loopDraft("Porch sweep")])}`);
+  await page.getByRole("button", { name: "Send" }).click();
+
+  const transcript = page.getByLabel("Transcript");
+  await expect(transcript.getByRole("button", { name: "Save as personal Loop" })).toBeVisible({ timeout: 120_000 });
+  await expect(transcript.getByRole("button", { name: "Open in builder" })).toBeVisible();
+  await transcript.getByRole("button", { name: "Save as personal Loop" }).click();
+  await expect(transcript).toContainText("Saved as Porch sweep v1");
+  await expect(transcript).toContainText("Saved Loop Porch sweep v1 as a personal Loop.");
+
+  await page.goto("/loops");
+  await expect(page.getByRole("main")).toContainText("Porch sweep");
 });

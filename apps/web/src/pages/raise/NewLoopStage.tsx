@@ -1,15 +1,11 @@
 import { useMutation } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { can } from "@one-loop/domain";
-import { CircleCheck, Library, PencilRuler, User, Workflow } from "lucide-react";
+import { CircleCheck, Workflow } from "lucide-react";
 import { InlineError, SectionTitle } from "@/components/page";
-import { Button } from "@/components/ui/button";
-import { notify } from "@/lib/toast";
 import { api } from "../../api.js";
-import { useMe } from "../../router.js";
 import { Transcript } from "../conversations/ChatLayout.js";
+import { DraftActionsFor } from "../conversations/DraftActionsFor.js";
 import { MessageView, Thinking } from "../conversations/MessageView.js";
-import type { Message } from "../conversations/types.js";
+import type { DraftCard, Message } from "../conversations/types.js";
 
 interface Draft {
   name: string;
@@ -20,22 +16,14 @@ interface Draft {
 
 type Station = { id?: string; title?: string; proof?: Array<Record<string, unknown>> };
 
-/** Stage 3, only when drafting: Grilling's draft as a summary card, saved here or edited in the builder. */
-export function NewLoopStage({ id, status, messages, onChange }: { id: string; status: string; messages: Message[]; onChange: () => void }) {
-  const me = useMe();
-  const navigate = useNavigate();
+/** Stage 3, only when drafting: Grilling's draft as a summary card, with its Draft actions (ADR 0036). */
+export function NewLoopStage({ id, status, messages, cards, onChange }: { id: string; status: string; messages: Message[]; cards?: Record<string, DraftCard>; onChange: () => void }) {
   const latest = messages.filter((m) => m.kind === "loop_draft").at(-1);
-  const data = latest?.data as { definition?: Draft | null; errors?: string[] } | undefined;
+  const data = latest?.data as { definition?: Draft | null } | undefined;
   const draft = data?.definition ?? null;
-  const save = useMutation({
-    mutationFn: (home: "personal" | "catalog") => api(`/api/conversations/${id}/save-loop`, { method: "POST", body: { home } }),
-    onSuccess: (_r, home) => {
-      notify.done(home === "catalog" ? "Loop added to the Catalog" : "Loop kept as Personal");
-      onChange();
-    },
-  });
+  const card = latest ? cards?.[latest.id] : undefined;
+  const send = useMutation({ mutationFn: (text: string) => api(`/api/conversations/${id}/messages`, { method: "POST", body: { text } }), onSuccess: onChange });
   const flat = (draft?.steps ?? []).flatMap((s): Station[] => (s.repeat ? s.repeat.steps : [s]));
-  const errors = data?.errors ?? [];
   return (
     <section className="grid max-w-5xl grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="min-w-0">
@@ -47,6 +35,12 @@ export function NewLoopStage({ id, status, messages, onChange }: { id: string; s
           {status !== "idle" && <Thinking label="Grilling is drafting…" />}
         </Transcript>
       </div>
+      {!draft && latest && card && (
+        <article data-ui="" aria-label="Loop draft" className="h-fit rounded-xl border border-border bg-card p-5 shadow-ui">
+          <DraftActionsFor conversationId={id} messageId={latest.id} card={card} onSend={(t) => send.mutate(t)} onChange={onChange} />
+          {send.error && <InlineError>{send.error.message}</InlineError>}
+        </article>
+      )}
       {draft && (
         <article data-ui="" aria-label="Loop draft" className="flex h-fit flex-col gap-4 rounded-xl border border-border bg-card p-5 shadow-ui lg:sticky lg:top-6">
           <div className="flex items-center gap-2.5">
@@ -73,24 +67,8 @@ export function NewLoopStage({ id, status, messages, onChange }: { id: string; s
           <div className="text-xs text-muted-foreground">
             Stop rules: ${draft.stopRules?.maxCostUsd ?? 25} · {draft.stopRules?.maxFailedProofs ?? 2} failed Proofs
           </div>
-          {errors.length > 0 && <InlineError>To fix before saving: {errors.join(" ")}</InlineError>}
-          <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-            <Button variant="secondary" onClick={() => void navigate({ to: "/loops/new", search: { conversation: id } })}>
-              <PencilRuler aria-hidden="true" />
-              Edit in builder
-            </Button>
-            <Button variant="secondary" disabled={errors.length > 0 || save.isPending} onClick={() => save.mutate("personal")}>
-              <User aria-hidden="true" />
-              Save as Personal
-            </Button>
-            {me.data && can(me.data.member.role, "loop.publish") && (
-              <Button disabled={errors.length > 0 || save.isPending} onClick={() => save.mutate("catalog")}>
-                <Library aria-hidden="true" />
-                Save to Catalog
-              </Button>
-            )}
-          </div>
-          {save.error && <InlineError>{save.error.message}</InlineError>}
+          {latest && card && <DraftActionsFor conversationId={id} messageId={latest.id} card={card} onSend={(t) => send.mutate(t)} onChange={onChange} />}
+          {send.error && <InlineError>{send.error.message}</InlineError>}
         </article>
       )}
     </section>

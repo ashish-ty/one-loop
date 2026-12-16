@@ -88,6 +88,10 @@ _Avoid_: Chat session, thread, task, Draft (an unfinished Conversation is still 
 The sharpened form of a request that a Run is raised from: the request restated, the Loop's inputs filled in, and the decisions and assumptions made along the way. A Member approves it before the Run starts.
 _Avoid_: Spec, sharpened request, prompt
 
+**Draft action**:
+An operation one-loop offers on a Grilling draft and carries out itself, only once the Member clicks it, such as saving a drafted Loop. Grilling never performs or chooses one.
+_Avoid_: Chat action, intent, action request, command
+
 **Map**:
 A set of tickets that charts a request too big or too unclear for one Run toward its Destination, worked one ticket at a time. It ends in Briefs.
 _Avoid_: Plan, roadmap, epic

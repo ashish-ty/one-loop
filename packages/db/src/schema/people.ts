@@ -1,6 +1,6 @@
 import { index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
-export const gitHostEnum = pgEnum("git_host", ["github", "gitlab"]);
+export const gitHostEnum = pgEnum("git_host", ["github", "gitlab", "local"]);
 export const roleEnum = pgEnum("role", ["contributor", "builder", "admin"]);
 
 export const members = pgTable(

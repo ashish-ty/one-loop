@@ -43,14 +43,15 @@ When no Loop fits, say so in a question with data {"noFit": true}: the Member th
 
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** Writes the skill where each Harness looks: Claude Code's user skills and memory, opencode's global instructions. */
+/** Writes the skill where each Harness looks: Claude Code's user skills and memory, opencode's and Pi's global instructions. */
 export function installSkillsScript(home: string): string {
   const memory = "Follow the one-loop-grilling skill on every turn: you plan and grill, never edit files or perform actions, and you reply only through submit_output.";
   return [
     "set -eu",
-    `mkdir -p ${quote(`${home}/.claude/skills/one-loop-grilling`)} ${quote(`${home}/.config/opencode`)}`,
+    `mkdir -p ${quote(`${home}/.claude/skills/one-loop-grilling`)} ${quote(`${home}/.config/opencode`)} ${quote(`${home}/.pi/agent`)}`,
     `printf '%s' ${quote(GRILLING_SKILL)} > ${quote(`${home}/.claude/skills/one-loop-grilling/SKILL.md`)}`,
     `printf '%s\\n' ${quote(memory)} > ${quote(`${home}/.claude/CLAUDE.md`)}`,
     `printf '%s' ${quote(GRILLING_SKILL)} > ${quote(`${home}/.config/opencode/AGENTS.md`)}`,
+    `printf '%s' ${quote(GRILLING_SKILL)} > ${quote(`${home}/.pi/agent/AGENTS.md`)}`,
   ].join("\n");
 }

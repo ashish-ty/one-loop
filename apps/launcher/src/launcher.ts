@@ -1,5 +1,6 @@
 import type Docker from "dockerode";
 import {
+  localRepoPath,
   startContainerSchema,
   type Commit,
   type ComposeParsed,
@@ -10,13 +11,14 @@ import {
   type ExecResult,
   type GitOpParsed,
   type GitOpResult,
+  type InspectLocalRepoResult,
   type Owner,
   type RemovedContainer,
   type RunOnceResult,
   type StartContainerParsed,
 } from "@one-loop/protocol";
 import { COMPOSE_IMAGE, ComposeRunner } from "./compose.js";
-import { buildCreateOptions, LABEL, type TemplateContext } from "./template.js";
+import { buildCreateOptions, LABEL, type HostBind, type TemplateContext } from "./template.js";
 
 export class NotFoundError extends Error {}
 
@@ -182,11 +184,12 @@ export class Launcher {
     }
   }
 
-  async start(spec: StartContainerParsed): Promise<{ id: string }> {
+  /** `binds` is never reachable from the socket's start verb: only git() passes it, for local repos. */
+  async start(spec: StartContainerParsed, binds: HostBind[] = []): Promise<{ id: string }> {
     await this.ensureImage(spec.image);
     if (spec.network) await this.ensureNetwork(spec.network, spec.owner);
     for (const v of spec.volumes) await this.ensureVolume(v.name, spec.owner);
-    const container = await this.docker.createContainer(buildCreateOptions(spec, this.ctx));
+    const container = await this.docker.createContainer(buildCreateOptions(spec, this.ctx, binds));
     await container.start();
     return { id: container.id };
   }
@@ -246,8 +249,8 @@ export class Launcher {
   }
 
   /** Starts a one-shot container, waits for it (with a timeout), and removes it after collecting its result. */
-  async runOnce(spec: StartContainerParsed & { timeoutSec: number }): Promise<RunOnceResult> {
-    const { id } = await this.start(spec);
+  async runOnce(spec: StartContainerParsed & { timeoutSec: number }, binds: HostBind[] = []): Promise<RunOnceResult> {
+    const { id } = await this.start(spec, binds);
     const container = this.docker.getContainer(id);
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -363,9 +366,42 @@ export class Launcher {
       network: op.network,
       hostGateway: op.hostGateway,
     });
-    const result = await this.runOnce({ ...spec, timeoutSec: op.timeoutSec });
+    // A local repo is mounted at its own path; only a push may write to it (ADR 0032).
+    const binds = [...new Set(op.repos.map((r) => localRepoPath(r.url)).filter((p): p is string => p !== null))].map((path) => ({ path, readOnly: op.op !== "push" }));
+    const result = await this.runOnce({ ...spec, timeoutSec: op.timeoutSec }, binds);
     const scrub = (text: string) => [op.credential.token, Buffer.from(`${op.credential.username}:${op.credential.token}`).toString("base64")].reduce((t, secret) => t.split(secret).join("[redacted]"), text);
     return { ok: result.exitCode === 0 && !result.timedOut, exitCode: result.exitCode, timedOut: result.timedOut, logs: scrub(result.logs) };
+  }
+
+  /** Whether a host path is a git repo one-loop can mount, and its default branch. Read-only, no network. */
+  async inspectLocalRepo(path: string): Promise<InspectLocalRepoResult> {
+    if (!this.ctx.runBaseImage) throw new Error("the launcher has no run-base image configured");
+    const spec = startContainerSchema.parse({
+      owner: { kind: "git", id: "inspect-local" },
+      role: "git",
+      image: this.ctx.runBaseImage,
+      entrypoint: ["/opt/one-loop/git-helper.sh"],
+      cmd: ["inspect"],
+      env: { GIT_HELPER_SPEC: JSON.stringify({ path }) },
+      limits: { cpus: 0.5, memoryMb: 256 },
+    });
+    let result: RunOnceResult;
+    let timer: NodeJS.Timeout | undefined;
+    // Docker Desktop can stall a bind mount forever, e.g. behind a macOS file-access prompt.
+    const stalled = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new MountStalledError()), INSPECT_MOUNT_TIMEOUT_MS);
+    });
+    try {
+      result = await Promise.race([this.runOnce({ ...spec, timeoutSec: 60 }, [{ path, readOnly: true }]), stalled]);
+    } catch (error) {
+      return { ok: false, defaultBranch: null, problem: bindProblem(path, error) };
+    } finally {
+      clearTimeout(timer);
+    }
+    const last = result.logs.trim().split("\n").at(-1) ?? "";
+    const branch = /^OK (\S+)$/.exec(last)?.[1];
+    if (result.exitCode === 0 && branch) return { ok: true, defaultBranch: branch, problem: null };
+    return { ok: false, defaultBranch: null, problem: /^PROBLEM (.+)$/.exec(last)?.[1] ?? `couldn't inspect ${path}: ${last.slice(0, 200)}` };
   }
 
   /** Removes every labelled container and network whose owner the app no longer knows as live. Volumes follow retention. */
@@ -394,4 +430,17 @@ export class Launcher {
     const res = await this.docker.pruneContainers({ filters: { label: [`${LABEL.instance}=${this.ctx.instanceId}`], until: ["24h"] } });
     return res.ContainersDeleted?.length ?? 0;
   }
+}
+
+const INSPECT_MOUNT_TIMEOUT_MS = 30_000;
+
+class MountStalledError extends Error {}
+
+/** Docker's refusal to mount a host path, in words an Admin can act on. */
+function bindProblem(path: string, error: unknown): string {
+  if (error instanceof MountStalledError) return `Docker didn't mount ${path} within 30 seconds. On a Mac, check for a file-access prompt and Docker Desktop's file sharing, then try again.`;
+  const message = error instanceof Error ? error.message : String(error);
+  if (/does not exist|no such file/i.test(message)) return `${path} doesn't exist on the host.`;
+  if (/mounts denied|not shared|is not known to docker/i.test(message)) return `${path} isn't shared with Docker. On Docker Desktop, add it under Settings → Resources → File sharing.`;
+  throw error;
 }

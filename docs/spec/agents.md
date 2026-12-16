@@ -16,18 +16,19 @@ interface Adapter {
 }
 ```
 
-- **One generic ACP Adapter** (`@agentclientprotocol/sdk`) serves both Harnesses. Each Harness is a thin **profile**: launch command, auth env, injected config, capability matrix, `_meta` quirks.
-  - **Claude Code** through `claude-agent-acp`. Gets `maxBudgetUsd` through `_meta` as a backstop.
+- **One generic ACP Adapter** (`@agentclientprotocol/sdk`) serves every Harness. Each Harness is a thin **profile**: launch command, auth env, injected config, capability matrix, `_meta` quirks.
+  - **Claude Code** through `claude-agent-acp`. Gets `maxBudgetUsd` through `_meta` as a backstop, for Claude models only (ADR 0033).
   - **opencode** through `opencode acp`.
+  - **Pi** through `pi-acp`, which starts `pi --mode rpc` through one-loop's root-owned wrapper. Pi asks before no tool call, so a one-loop extension asks for it through an ACP permission request ([ADR 0035](../adr/0035-pi-is-driven-through-pi-acp-with-a-permission-gate.md)).
   - **fake** (test-only image): plays a script ([testing](testing.md)).
 - The Adapter runs **inside the runner**, in the Run container. Neither the app nor the launcher relays Harness streams.
 - **Output** comes only through the runner's MCP `submit_output` tool, typed from the step's schema. **Gated actions** come only through one typed Proposal tool per declared action; a call records the Proposal and returns at once.
 - **Tools rule:** allow and deny globs over tools and shell commands, written into each Harness's native permission config. The runner answers every ACP `session/request_permission` from the rule and never asks a person. Gated-action commands (`git push`, `gh`/`glab` PR commands, deploy CLIs) are always denied. Web fetch and search tools follow "web access" and the Instance switch ([ADR 0028](../adr/0028-run-containers-have-open-egress.md)).
 - **Events:** ACP `session/update` payloads (messages, thoughts, tool calls, plans, `usage_update`) are stored as they arrive, plus one-loop events (step started and ended, Proof result, Proposal recorded, paused and resumed, Stop rule hit, Steering note delivered). Live activity renders ACP update kinds directly.
-- **Cost:** both Harnesses report cumulative cost through ACP `usage_update`. one-loop enforces the cost Stop rule from it, plus `session/cancel`. The model proxy refuses the token once the rule trips.
+- **Cost:** every Harness reports cumulative cost through ACP `usage_update`. Where the provider reports its own charge (OpenRouter's `usage.cost`), the model proxy meters it and that outranks the Harness's estimate ([ADR 0033](../adr/0033-the-model-proxy-meters-the-providers-own-charge.md)). one-loop enforces the cost Stop rule from the cost of record, plus `session/cancel`. The model proxy refuses the token once the rule trips.
 - **Pauses:** a pause ends the turn and resumes later; nothing is live while paused. A cost Stop rule saves the session so a bigger budget can resume it.
 - **Missing capabilities:** emulate where possible (schema output via `submit_output`, budget via summed cost plus cancel, questions via `ask_member` plus end-and-resume). A step that needs one that can't be emulated is refused in the builder and at Run start, before spend.
-- **Repo config:** only CLAUDE.md, AGENTS.md and skills load from a checkout. Claude Code runs under managed settings (`allowManagedHooksOnly`, `allowManagedPermissionRulesOnly`, `strictPluginOnlyCustomization`) and an empty `managed-mcp.json`. opencode runs with `OPENCODE_DISABLE_PROJECT_CONFIG` under a managed `/etc/opencode` config, and the runner passes AGENTS.md back through `instructions` by absolute path ([ADR 0021](../adr/0021-repo-harness-config-limited-to-instructions-and-skills.md)). Verify the opencode path against the pinned version.
+- **Repo config:** only CLAUDE.md, AGENTS.md and skills load from a checkout. Claude Code runs under managed settings (`allowManagedHooksOnly`, `allowManagedPermissionRulesOnly`, `strictPluginOnlyCustomization`) and an empty `managed-mcp.json`. opencode runs with `OPENCODE_DISABLE_PROJECT_CONFIG` under a managed `/etc/opencode` config, and the runner passes AGENTS.md back through `instructions` by absolute path ([ADR 0021](../adr/0021-repo-harness-config-limited-to-instructions-and-skills.md)). Pi runs with project trust off and no discovered extensions, and its wrapper passes a checkout's skills back with `--skill` ([ADR 0035](../adr/0035-pi-is-driven-through-pi-acp-with-a-permission-gate.md)). Verify the opencode path against the pinned version.
 - **Adding a Harness:** an in-tree profile that passes the conformance suite against a pinned version baked into `run-base`. No runtime plugin loading.
 
 ## Sessions in a Run

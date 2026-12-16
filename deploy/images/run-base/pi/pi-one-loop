@@ -1,0 +1,24 @@
+#!/bin/sh
+# pi-acp runs this, as the agent's uid, in place of `pi` for every session (ADR 0035).
+# It lives here, root-owned, because the agent can write its own home: Pi's config is
+# rewritten from the env pi-acp was started with on every start, so nothing the agent
+# changed there between sessions survives.
+set -eu
+dir="${PI_CODING_AGENT_DIR:?}"
+mkdir -p "$dir"
+printf '%s' "${ONE_LOOP_PI_MODELS:?}" > "$dir/models.json"
+printf '%s' "${ONE_LOOP_PI_SETTINGS:?}" > "$dir/settings.json"
+printf '%s' "${ONE_LOOP_PI_MCP:?}" > "$dir/mcp.json"
+gate="${ONE_LOOP_PI_GATE:?}"
+unset ONE_LOOP_PI_MODELS ONE_LOOP_PI_SETTINGS ONE_LOOP_PI_MCP ONE_LOOP_PI_GATE
+
+# Only the built-in MCP support and the gate, no codemode (a script that calls tools).
+set -- --no-approve --no-extensions -e builtin:mcp -e "$gate" --exclude-tools codemode,tool_search "$@"
+
+# A checkout's skills still load, as they do for the other Harnesses (ADR 0021);
+# its .pi settings, MCP servers and extensions never do.
+for s in .agents/skills .pi/skills; do
+  if [ -d "$s" ]; then set -- "$@" --skill "$PWD/$s"; fi
+done
+
+exec pi "$@"

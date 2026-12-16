@@ -13,7 +13,7 @@ export interface SnapshotInfo {
 export interface Workspace {
   id: string;
   name: string;
-  repositories: Array<{ repositoryId: string; dir: string; fullPath: string; host: "github" | "gitlab"; state: string; defaultBranch: string }>;
+  repositories: Array<{ repositoryId: string; dir: string; fullPath: string; host: "github" | "gitlab" | "local"; state: string; defaultBranch: string }>;
   setupSteps: string[];
   startSteps: string[];
   services: unknown[];

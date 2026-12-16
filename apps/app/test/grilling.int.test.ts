@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { as } from "./harness.js";
-import { startRunWorld, type RunWorld } from "./run-setup.js";
+import { fakeScript, startRunWorld, type RunWorld } from "./run-setup.js";
 
 let w: RunWorld;
 
@@ -135,6 +135,20 @@ describe("Grilling sessions", () => {
     expect((await view(id)).messages.length).toBe(settled);
   });
 
+  it("explain a missing model credential instead of thinking forever", async () => {
+    await w.h.pool.query("update instance_settings set grilling_harness = 'claude-code', grilling_model = 'claude-sonnet-5-5'");
+    try {
+      const id = await create();
+      const v = await say(id, [reply("question", "Unreachable")]);
+      expect(v.conversation.status).toBe("idle");
+      expect(last(v)).toMatchObject({ role: "system", kind: "error" });
+      expect(last(v).text).toMatch(/no anthropic credential.*Admin → Harnesses and models/i);
+      expect(await w.h.deps.launcher.list({ kind: "grilling", id })).toEqual([]);
+    } finally {
+      await w.h.pool.query("update instance_settings set grilling_harness = 'fake'");
+    }
+  });
+
   it("stop at the cap, allow Keep going once, and never reset it on resume", async () => {
     await w.h.pool.query("update instance_settings set grilling_cost_cap_usd = 0.5");
     try {
@@ -143,7 +157,13 @@ describe("Grilling sessions", () => {
       expect(v.conversation.cap).toBe("capped");
       expect((await send(id, "more")).statusCode).toBe(409);
       expect((await w.h.app.inject({ method: "POST", url: `/api/conversations/${id}/keep-going`, ...as(w.owner) })).statusCode).toBe(204);
+      // The live session's native budget was fixed at its start: Keep going restarts it to take the new cap.
+      expect((await view(id)).conversation).toMatchObject({ containerId: null, cap: "none" });
+      await w.h.pool.query("update conversations set last_activity_at = now() where id = $1", [id]);
+      const resumed = await say(id, [reply("question", "Carry on?")]);
+      expect(last(resumed)).toMatchObject({ role: "grilling", text: "Carry on?" });
       const session = (await view(id)).conversation.sessionId;
+      expect(session).toBe(v.conversation.sessionId);
       // The container idles out and comes back: the session resumes, the extension stays used.
       expect(await w.h.deps.grilling.stopIdle(new Date(Date.now() + 20 * 60_000))).toBeGreaterThanOrEqual(1);
       expect((await view(id)).conversation.containerId).toBeNull();
@@ -156,6 +176,17 @@ describe("Grilling sessions", () => {
     }
   });
 
+  it("can be renamed by their owner, to a non-blank title", async () => {
+    const id = await create();
+    const patch = (payload: Record<string, unknown>, who = w.owner) => w.h.app.inject({ method: "PATCH", url: `/api/conversations/${id}`, ...as(who), payload });
+    expect((await patch({ title: "  Postgres migration  " })).statusCode).toBe(204);
+    expect(((await view(id)).conversation as unknown as { title: string }).title).toBe("Postgres migration");
+    expect((await patch({ title: "   " })).statusCode).toBe(400);
+    expect((await patch({})).statusCode).toBe(400);
+    expect((await patch({ title: "x".repeat(201) })).statusCode).toBe(400);
+    expect((await w.h.pool.query("select title from conversations where id = $1", [id])).rows[0].title).toBe("Postgres migration");
+  });
+
   it("restart the session when the Workspace changes", async () => {
     const id = await create({ workspaceId: null });
     const before = await say(id, [reply("question", "Which Workspace?")]);
@@ -166,6 +197,43 @@ describe("Grilling sessions", () => {
     expect(after.conversation.sessionId).not.toBe(before.conversation.sessionId);
     const [c] = await w.h.deps.launcher.list({ kind: "grilling", id });
     execFileSync("docker", ["exec", c!.id, "test", "-f", "/workspace/app/README.md"]);
+  });
+});
+
+describe("Deleting a Conversation", () => {
+  const del = (id: string, who = w.owner) => w.h.app.inject({ method: "DELETE", url: `/api/conversations/${id}`, ...as(who) });
+
+  it("removes it, its pending Briefs and its Grilling container, for its owner only", async () => {
+    const id = await create();
+    await say(id, [reply("brief_update", "Noted.", { data: JSON.stringify({ loop: "Write a note", requestText: "A note", decisions: [] }) })]);
+    expect((await w.h.deps.launcher.list({ kind: "grilling", id })).length).toBe(1);
+    expect((await w.h.pool.query("select count(*)::int as n from briefs where conversation_id = $1 and state = 'pending'", [id])).rows[0].n).toBe(1);
+    expect((await del(id, w.builder)).statusCode).toBe(404);
+    expect((await del(id)).statusCode).toBe(204);
+    expect((await w.h.app.inject({ method: "GET", url: `/api/conversations/${id}`, ...as(w.owner) })).statusCode).toBe(404);
+    expect(await w.h.deps.launcher.list({ kind: "grilling", id })).toEqual([]);
+    const { rows } = await w.h.pool.query("select count(*)::int as n from briefs where conversation_id = $1 or (state = 'pending' and request_text = 'A note')", [id]);
+    expect(rows[0].n).toBe(0);
+  });
+
+  it("stops a turn that is still thinking", async () => {
+    const id = await create();
+    expect((await send(id, `Please.\n${script([{ run: "sleep 120" }, reply("question", "Late")])}`)).statusCode).toBe(202);
+    for (let i = 0; i < 200 && (await w.h.deps.launcher.list({ kind: "grilling", id })).length === 0; i++) await new Promise((r) => setTimeout(r, 250));
+    expect((await view(id)).conversation.status).toBe("thinking");
+    expect((await del(id)).statusCode).toBe(204);
+    expect(await w.h.deps.launcher.list({ kind: "grilling", id })).toEqual([]);
+  });
+
+  it("refuses while one of its Runs is live", async () => {
+    const id = await create();
+    const loopId = await w.createLoop("Hold on", { steps: [{ id: "hold", prompt: "Hold.", proof: [{ command: "true" }] }] });
+    const runId = await w.raise(loopId, fakeScript([{ run: "sleep 120" }]));
+    await w.h.pool.query("update runs set conversation_id = $1 where id = $2", [id, runId]);
+    const res = await del(id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe("run_live");
+    await w.h.app.inject({ method: "POST", url: `/api/runs/${runId}/cancel`, ...as(w.owner) });
   });
 });
 

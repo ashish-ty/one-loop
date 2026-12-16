@@ -7,7 +7,7 @@ import { fail, typed } from "../http.js";
 import { getSettings, updateSettings } from "../instance/settings.js";
 import { MIN_SECRET_LENGTH } from "../secrets/store.js";
 
-export const HARNESSES = ["claude-code", "opencode"] as const;
+export const HARNESSES = ["claude-code", "opencode", "pi"] as const;
 /** Model providers a Harness credential can be for. The model proxy routes by them. */
 export const MODEL_PROVIDERS = ["anthropic", "openai", "openrouter", "bedrock", "vertex"] as const;
 

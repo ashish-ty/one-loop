@@ -5,7 +5,7 @@ import pg from "pg";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import { runMigrations } from "@one-loop/db";
 import { startFakeGitHost, type FakeGitHost } from "@one-loop/fake-git-host";
-import { createGitHubProvider, createGitLabProvider, type GitHost, type GitProvider } from "@one-loop/git-providers";
+import { createGitHubProvider, createGitLabProvider, createLocalProvider, type GitHost, type GitProvider } from "@one-loop/git-providers";
 import { buildTestRunBase, startPostgres, type TestPostgres } from "@one-loop/test-support";
 import { parseInstallConfig, type InstallConfig } from "../src/config.js";
 import type { AppDeps } from "../src/context.js";
@@ -122,6 +122,7 @@ export async function startHarness(overrides: Partial<InstallConfig> = {}, optio
     createDeps(parsed.config, pool, createCipher(Buffer.alloc(32, 1)), {
       github: createGitHubProvider({ ...fake.github.config }),
       gitlab: createGitLabProvider({ ...fake.gitlab.config }),
+      local: createLocalProvider(),
       ...options.providers,
     });
   let deps = newDeps();

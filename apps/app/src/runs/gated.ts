@@ -153,6 +153,11 @@ export function registerGatedActions(deps: AppDeps, engine: RunEngine): void {
     for (const r of repos) {
       // A PR/MR needs the branch on the host; pushing again is a no-op when nothing changed.
       await pushRepo(run, owner, r, undefined);
+      // A local repo has no PR: its pushed branch is the hand-over, reviewed and merged with git (ADR 0032).
+      if (r.repo.host === "local") {
+        opened.push({ repo: r.repo.fullPath, host: "local", branch: run.branch, base: run.baseBranch ?? r.repo.defaultBranch, number: null, url: null });
+        continue;
+      }
       const provider = deps.providers[r.repo.host];
       if (!provider) throw new GatedActionError(`${r.repo.host} isn't configured.`);
       const gitlab = r.repo.host === "gitlab";

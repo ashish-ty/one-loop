@@ -110,9 +110,21 @@ export async function conversationRoutes(app: FastifyInstance, deps: AppDeps): P
     }),
   );
 
-  r.patch("/api/conversations/:id", { config: { access: "grilling.use" }, schema: { params: idParams, body: z.object({ workspaceId: z.string().uuid().nullable() }) } }, (req, reply) =>
+  r.delete("/api/conversations/:id", { config: { access: "grilling.use" }, schema: { params: idParams } }, (req, reply) =>
     handle(reply, async () => {
-      await g.setWorkspace(req.params.id, member(req), req.body.workspaceId);
+      await g.remove(req.params.id, member(req));
+      return reply.code(204).send();
+    }),
+  );
+
+  const patchBody = z
+    .object({ workspaceId: z.string().uuid().nullable().optional(), title: z.string().trim().min(1).max(200).optional() })
+    .refine((b) => b.workspaceId !== undefined || b.title !== undefined, { message: "Give a title or a Workspace." });
+
+  r.patch("/api/conversations/:id", { config: { access: "grilling.use" }, schema: { params: idParams, body: patchBody } }, (req, reply) =>
+    handle(reply, async () => {
+      if (req.body.title !== undefined) await g.rename(req.params.id, member(req), req.body.title);
+      if (req.body.workspaceId !== undefined) await g.setWorkspace(req.params.id, member(req), req.body.workspaceId);
       return reply.code(204).send();
     }),
   );

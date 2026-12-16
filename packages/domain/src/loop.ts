@@ -122,6 +122,8 @@ export type LoopDefinitionInput = z.input<typeof loopDefinitionSchema>;
 export const HARNESS_CAPABILITIES: Record<string, string[]> = {
   "claude-code": ["resume", "web_tools", "schema_output", "cancel", "usage"],
   opencode: ["resume", "web_tools", "schema_output", "cancel", "usage"],
+  // Pi has no web tools of its own.
+  pi: ["resume", "schema_output", "cancel", "usage"],
   fake: ["resume", "web_tools", "schema_output", "cancel", "usage"],
 };
 

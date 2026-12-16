@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
+import { localRepoPathSchema } from "@one-loop/protocol";
 import { and, eq, schema } from "@one-loop/db";
 import type { GitHost, RepoRef, UserAuth } from "@one-loop/git-providers";
 import { audit } from "../audit.js";
@@ -62,6 +63,21 @@ export async function repositoryRoutes(app: FastifyInstance, deps: AppDeps): Pro
       repositories: repos.map((x) => ({ host: x.host, externalId: x.externalId, fullPath: x.fullPath, defaultBranch: x.defaultBranch, connected: ids.has(x.externalId) })),
       manageUrl: req.query.host === "github" && gh ? `${gh.webUrl}/apps/${gh.appSlug}/installations/new` : null,
     };
+  });
+
+  /** A repo on this host, by its path; the launcher checks it's a repo and finds its default branch (ADR 0032). */
+  r.post("/api/admin/repositories/local", { config: { access: "repositories.connect" }, schema: { body: z.object({ path: localRepoPathSchema }) } }, async (req, reply) => {
+    const path = req.body.path.replace(/\/+$/, "");
+    const [existing] = await db.select().from(schema.repositories).where(and(eq(schema.repositories.host, "local"), eq(schema.repositories.externalId, path)));
+    if (existing) return fail(reply, 409, "already_connected", `${path} is already connected.`);
+    const found = await deps.launcher.inspectLocalRepo({ path });
+    if (!found.ok || !found.defaultBranch) return fail(reply, 400, "not_a_repo", found.problem ?? `${path} isn't a git repository one-loop can use.`);
+    const [created] = await db
+      .insert(schema.repositories)
+      .values({ host: "local", externalId: path, fullPath: path, defaultBranch: found.defaultBranch, cloneUrl: `file://${path}`, connectedBy: member(req).id })
+      .returning();
+    await audit(db, { actorId: member(req).id, action: "repository.connected", recordType: "repository", recordId: created!.id, details: { host: "local", fullPath: path } });
+    return reply.code(201).send({ repository: { id: created!.id, fullPath: created!.fullPath, host: created!.host, state: created!.state } });
   });
 
   r.post("/api/admin/repositories", { config: { access: "repositories.connect" }, schema: { body: z.object({ host: hostSchema, externalId: z.string().min(1) }) } }, async (req, reply) => {

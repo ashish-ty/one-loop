@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { acquireLeadership, pendingMigrations, runMigrations } from "@one-loop/db";
-import { createGitHubProvider, createGitLabProvider, type GitHost, type GitProvider } from "@one-loop/git-providers";
+import { createGitHubProvider, createGitLabProvider, createLocalProvider, type GitHost, type GitProvider } from "@one-loop/git-providers";
 import { loadInstallConfig, type InstallConfig } from "./config.js";
 import { createCipher, loadMasterKey } from "./crypto.js";
 import { createDeps } from "./deps.js";
@@ -14,7 +14,8 @@ import { startSnapshotWorkers } from "./workspaces/routes.js";
 const readSecret = (path: string) => readFileSync(path, "utf8").trim();
 
 function buildProviders(config: InstallConfig): Partial<Record<GitHost, GitProvider>> {
-  const providers: Partial<Record<GitHost, GitProvider>> = {};
+  // Local repos need no setup: an Admin connects one by its path (ADR 0032).
+  const providers: Partial<Record<GitHost, GitProvider>> = { local: createLocalProvider() };
   if (config.github) {
     const g = config.github;
     providers.github = createGitHubProvider({

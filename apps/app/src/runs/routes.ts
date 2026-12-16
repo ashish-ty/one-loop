@@ -6,6 +6,7 @@ import type { AppDeps } from "../context.js";
 import { fail, typed } from "../http.js";
 import { can, effectiveLimit } from "@one-loop/domain";
 import { describeProposal } from "./approvals.js";
+import { localOnly } from "./container.js";
 import { costLimit, runningTimeLimitMs } from "./stop-rules.js";
 import { readFullPayload } from "./live.js";
 import { previewUrl } from "./ports.js";
@@ -95,6 +96,7 @@ export async function runRoutes(app: FastifyInstance, deps: AppDeps): Promise<vo
         }
       : null;
     const proposals = await db.select().from(schema.proposals).where(eq(schema.proposals.runId, row.run.id)).orderBy(asc(schema.proposals.createdAt));
+    const local = await localOnly(deps, row.run.workspaceId);
     const open = await deps.inbox.openForRunId(row.run.id);
     return {
       run: { ...runSummary(row.run, row.loopName, row.workspaceName, row.ownerName), outputs: row.run.outputs, inputs: row.run.inputs, errorMessage: row.run.errorMessage, isOwner, runningMs: row.run.runningMs, runningSince: row.run.runningSince },
@@ -112,7 +114,7 @@ export async function runRoutes(app: FastifyInstance, deps: AppDeps): Promise<vo
       brief: { requestText: row.brief.requestText, decisions: row.brief.decisions, inputs: row.brief.inputs },
       definition: row.definition,
       passes: passes.map((p) => ({ ...p, proofs: proofs.filter((x) => x.passId === p.id) })),
-      proposals: proposals.map((p) => ({ id: p.id, passId: p.passId, action: p.action, args: p.args, state: p.state, needsYes: p.needsYes, summary: describeProposal(p.action, p.args, p.declaration), result: p.result })),
+      proposals: proposals.map((p) => ({ id: p.id, passId: p.passId, action: p.action, args: p.args, state: p.state, needsYes: p.needsYes, summary: describeProposal(p.action, p.args, p.declaration, local), result: p.result })),
     };
   });
 

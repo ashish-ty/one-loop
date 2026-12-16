@@ -30,7 +30,7 @@ v1 is one Instance per company, on one Docker host, built in TypeScript end to e
 - **Maps,** one-loop's own records for work too big or unclear for one Run.
 - **Repositories and Workspaces** on GitHub and GitLab, with OAuth login through the same hosts.
 - **Shared Environments,** Compose stacks one-loop runs, with a deploy queue.
-- **Two Harnesses,** Claude Code and opencode, through one ACP Adapter.
+- **Three Harnesses,** Claude Code, opencode and Pi, through one ACP Adapter.
 
 Runs start **by hand in the UI only**.
 
@@ -44,7 +44,7 @@ From the map's _Out of scope_ section. None of these come back without redrawing
 - Email, Slack and git-comment notifications.
 - Local accounts, OIDC SSO and multi-tenancy.
 - Per-Run clusters and external deploy targets.
-- Harnesses beyond Claude Code and opencode (Codex CLI, Gemini CLI).
+- Harnesses beyond Claude Code, opencode and Pi (Codex CLI, Gemini CLI).
 - Prototype-type Map Tickets ([Grilling and Maps](https://github.com/ashish-ty/one-loop/issues/9)).
 - Docker inside a Run ([ADR 0008](../adr/0008-services-not-docker-inside-runs.md)), untrusted repositories ([ADR 0009](../adr/0009-v1-trusts-the-repositories-it-runs.md)), HA ([ADR 0016](../adr/0016-one-app-process-and-postgres-for-everything.md)), Prometheus metrics ([operations](https://github.com/ashish-ty/one-loop/issues/24)), repo-level MCP servers and hooks ([ADR 0021](../adr/0021-repo-harness-config-limited-to-instructions-and-skills.md)), and a Claude subscription login ([ADR 0019](../adr/0019-harness-credentials-stay-behind-a-model-proxy.md)).
 

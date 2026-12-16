@@ -7,6 +7,7 @@ import {
   containerRef,
   execSchema,
   gitOpSchema,
+  inspectLocalRepoSchema,
   snapshotTag,
   networkName,
   ownerSchema,
@@ -101,6 +102,7 @@ export function createLauncherServer(launcher: Launcher, preflight: () => Promis
       return launcher.reconcile(liveOwners, minAgeSec);
     },
     "POST /v1/git": (b) => launcher.git(gitOpSchema.parse(b)),
+    "POST /v1/git/inspect-local": (b) => launcher.inspectLocalRepo(inspectLocalRepoSchema.parse(b).path),
     "POST /v1/compose/up": (b) => launcher.composeUp(composeSchema.parse(b)),
     "POST /v1/compose/down": (b) => launcher.composeDown(composeDownSchema.parse(b)),
     "POST /v1/containers/exec": (b) => launcher.exec(execSchema.parse(b)),

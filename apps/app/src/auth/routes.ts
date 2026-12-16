@@ -12,7 +12,8 @@ const STATE_COOKIE = "ol_oauth_state";
 const cookieBase = { httpOnly: true, secure: true, sameSite: "lax" as const, path: "/" };
 
 export async function authRoutes(app: FastifyInstance, deps: AppDeps): Promise<void> {
-  const hosts = (Object.keys(deps.providers) as GitHost[]).filter((h) => deps.providers[h]);
+  // A local repo's host has no login (ADR 0032).
+  const hosts = (Object.keys(deps.providers) as GitHost[]).filter((h) => deps.providers[h] && h !== "local");
   const provider = (host: string) => (hosts.includes(host as GitHost) ? deps.providers[host as GitHost] : undefined);
   const callbackUrl = (host: string) => `${publicUrl(deps.config)}/auth/callback/${host}`;
 

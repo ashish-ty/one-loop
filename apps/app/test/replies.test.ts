@@ -89,9 +89,10 @@ describe("Grilling replies", () => {
     expect(prompt).toContain('"requestText"');
   });
 
-  it("installs the skill for Claude Code and opencode", () => {
+  it("installs the skill for Claude Code, opencode and Pi", () => {
     const script = installSkillsScript("/home/agent");
     expect(script).toContain("/home/agent/.claude/skills/one-loop-grilling/SKILL.md");
     expect(script).toContain("/home/agent/.config/opencode/AGENTS.md");
+    expect(script).toContain("/home/agent/.pi/agent/AGENTS.md");
   });
 });

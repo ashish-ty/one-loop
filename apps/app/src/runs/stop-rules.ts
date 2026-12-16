@@ -8,6 +8,7 @@ import { QUEUES } from "../jobs.js";
 import { runOwner } from "./container.js";
 import { isSideSession, type PassRow, type ResumeAction, type RunCtx, type RunEngine, type RunRow } from "./engine.js";
 import { appendRunEvent } from "./events.js";
+import { addMeteredCost, totalCost } from "../proxy/cost-meter.js";
 
 const RULE_TEXT: Record<StopRule, string> = {
   passes: "It used up its Passes",
@@ -143,20 +144,31 @@ export function registerStopRules(deps: AppDeps, engine: RunEngine): void {
     }
     const amount = p.update?.cost?.amount;
     if (event.kind !== "usage_update" || amount === undefined || !p.turnId) return;
+    const turnId = p.turnId;
+    await applyRunCosts(runId, async (costs) => {
+      const [pass] = await deps.db.select({ sessionId: schema.passes.sessionId }).from(schema.passes).where(eq(schema.passes.id, turnId.split(".")[0]!));
+      const key = p.sessionId ?? pass?.sessionId ?? turnId;
+      return { ...costs, [key]: Math.max(amount, costs[key] ?? 0) };
+    });
+  });
+
+  // What the model proxy metered from the provider's own charge outranks the Harness's estimate.
+  deps.costMeter.on("run", (runId, usd) => applyRunCosts(runId, async (costs) => addMeteredCost(costs, usd)));
+
+  /** Records a cost change for a running Run and trips its cost Stop rule at the limit. */
+  async function applyRunCosts(runId: string, change: (costs: Record<string, number>) => Promise<Record<string, number>>): Promise<void> {
     await engine.serial(runId, async () => {
       const ctx = await engine.load(runId);
       if (!ctx || ctx.run.state !== "running") return;
-      const [pass] = await deps.db.select({ sessionId: schema.passes.sessionId }).from(schema.passes).where(eq(schema.passes.id, p.turnId!.split(".")[0]!));
-      const key = p.sessionId ?? pass?.sessionId ?? p.turnId!;
-      const sessionCosts = { ...ctx.run.sessionCosts, [key]: Math.max(amount, ctx.run.sessionCosts[key] ?? 0) };
-      const costUsd = Object.values(sessionCosts).reduce((a, b) => a + b, 0);
+      const sessionCosts = await change(ctx.run.sessionCosts);
+      const costUsd = totalCost(sessionCosts);
       await deps.db.transaction(async (tx) => {
         await tx.update(schema.runs).set({ sessionCosts, costUsd }).where(eq(schema.runs.id, runId));
         await appendRunEvent(tx, runId, "cost", { costUsd, budgetUsd: costLimit(ctx) });
       });
       if (costUsd >= costLimit(ctx)) await trip({ ...ctx.run, costUsd }, { kind: "cost", costUsd }, "the Run reached its cost limit");
     });
-  });
+  }
 
   // Running time is checked on a timer; paused time never counts.
   engine.workers.push(async () => {

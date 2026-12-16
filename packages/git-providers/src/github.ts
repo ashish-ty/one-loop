@@ -23,7 +23,6 @@ interface InstallationRepo {
   id: number;
   full_name: string;
   default_branch: string;
-  permissions?: { push?: boolean };
   clone_url: string;
 }
 
@@ -49,6 +48,13 @@ export function createGitHubProvider(config: GitHubConfig): GitProvider {
     if (!first) throw new GitProviderError("the GitHub App is not installed on any account", 404, "github");
     installationId = first.id;
     return first.id;
+  }
+
+  /** An installation token has no user role, so its per-repo `permissions` are all false; push rests on the App's grant. */
+  async function installationCanPush(): Promise<boolean> {
+    const id = await installation();
+    const res = await request<{ permissions?: Record<string, string> }>("github", `${api}/app/installations/${id}`, { token: appJwt() });
+    return res.permissions?.contents === "write";
   }
 
   async function installationToken(repos: RepoRef[] | null, permissions: Record<string, string>): Promise<GitCredential> {
@@ -118,14 +124,14 @@ export function createGitHubProvider(config: GitHubConfig): GitProvider {
     },
     getIdentity,
     async listRepos({ canPush }) {
+      const push = await installationCanPush();
+      if (canPush && !push) return [];
       const cred = await installationToken(null, { contents: "read", metadata: "read" });
       const repos: RepoRef[] = [];
       try {
         for (let page = 1; ; page++) {
           const res = await request<{ repositories: InstallationRepo[] }>("github", `${api}/installation/repositories?per_page=100&page=${page}`, { token: cred.token });
           for (const r of res.repositories) {
-            const push = r.permissions?.push !== false;
-            if (canPush && !push) continue;
             repos.push({ host: "github", externalId: String(r.id), fullPath: r.full_name, defaultBranch: r.default_branch, canPush: push, cloneUrl: r.clone_url });
           }
           if (res.repositories.length < 100) break;

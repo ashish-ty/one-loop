@@ -2,6 +2,8 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { AppDeps } from "../context.js";
+import { missingCredentialMessage } from "../harness/providers.js";
+import { meterResponse } from "./cost-tap.js";
 import type { TokenRecord } from "../tokens.js";
 
 export const PROXY_PREFIX = "/proxy";
@@ -109,15 +111,19 @@ export async function proxyRoutes(app: FastifyInstance, deps: AppDeps): Promise<
     const base = cred?.meta.baseUrl || DEFAULT_BASE[provider];
     if (!cred || !base) {
       metrics.error(`no credential for ${provider}`);
-      return refuse(reply, 503, "api_error", `no Harness credential for ${provider}. An Admin sets it under Admin → Harnesses and models.`);
+      // A 4xx, not a 5xx: Harnesses retry 5xx with backoff, and only an Admin can fix this.
+      return refuse(reply, 403, "permission_error", missingCredentialMessage(provider));
     }
 
     const query = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
     const target = new URL(`${base.replace(/\/$/, "")}/${req.params["*"]}${query}`);
     const headers: Record<string, string | string[]> = {};
     for (const [k, v] of Object.entries(req.headers)) if (v !== undefined && !HOP_HEADERS.has(k.toLowerCase())) headers[k] = v;
-    if (provider === "anthropic") headers["x-api-key"] = cred.value;
-    else headers.authorization = `Bearer ${cred.value}`;
+    if (provider === "anthropic") {
+      headers["x-api-key"] = cred.value;
+      // Anthropic-compatible gateways such as OpenRouter read only a bearer; Anthropic itself, only x-api-key.
+      if (cred.meta.baseUrl) headers.authorization = `Bearer ${cred.value}`;
+    } else headers.authorization = `Bearer ${cred.value}`;
     if (body.length) headers["content-length"] = String(body.length);
 
     reply.hijack();
@@ -127,6 +133,10 @@ export async function proxyRoutes(app: FastifyInstance, deps: AppDeps): Promise<
         reply.raw.writeHead(res.statusCode ?? 502, Object.fromEntries(Object.entries(res.headers).filter(([k]) => !["connection", "transfer-encoding", "keep-alive"].includes(k))));
         reply.raw.flushHeaders();
         if ((res.statusCode ?? 500) >= 500) metrics.error(`${provider} answered ${res.statusCode}`);
+        // What the provider says it charged (OpenRouter does) is the cost of record for the token's owner.
+        meterResponse(res, (usd) => {
+          if (usd !== null && usd > 0) void deps.costMeter.record(token.owner, usd);
+        });
         res.on("data", (c: Buffer) => reply.raw.write(c));
         res.on("end", () => {
           reply.raw.end();

@@ -108,6 +108,39 @@ export type Reconcile = z.infer<typeof reconcileSchema>;
 const repoDir = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/, "must be a plain directory name");
 const branchName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/).refine((b) => !b.includes("..") && !b.endsWith(".lock") && !b.endsWith("/"), "not a safe branch name");
 
+/** Host directories a local repo may never sit in: they would shadow the helper's own system or one-loop's mounts. */
+const SYSTEM_DIRS = ["/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/opt", "/proc", "/root", "/run", "/sbin", "/sys", "/usr", "/workspace", "/tmp/git-helper-home", "/var/run", "/var/lib/docker"];
+
+/** A local repo's absolute host path (ADR 0032): at least two plain segments, outside SYSTEM_DIRS. */
+export const localRepoPathSchema = z
+  .string()
+  .max(1000)
+  .regex(/^(\/[A-Za-z0-9 ._@+,=-]+){2,}$/, "must be an absolute path of plain directory names")
+  .refine((p) => !p.split("/").some((seg) => seg === "." || seg === ".."), "no . or .. segments")
+  .refine((p) => !SYSTEM_DIRS.some((d) => p === d || p.startsWith(`${d}/`)), "must not be in a system directory");
+
+const LOCAL_PREFIX = "file://";
+
+/** The host path a `file://` repo URL names, or null for a git host's URL. */
+export function localRepoPath(url: string): string | null {
+  return url.startsWith(LOCAL_PREFIX) ? url.slice(LOCAL_PREFIX.length) : null;
+}
+
+const repoUrl = z.string().superRefine((url, ctx) => {
+  const local = localRepoPath(url);
+  if (local !== null) {
+    const r = localRepoPathSchema.safeParse(local);
+    if (!r.success) ctx.addIssue({ code: "custom", message: `local repo: ${r.error.issues[0]?.message}` });
+  } else if (!/^https?:\/\/\S+$/.test(url) || !URL.canParse(url)) {
+    ctx.addIssue({ code: "custom", message: "must be an http(s) URL or a file:// path" });
+  }
+});
+
+export const inspectLocalRepoSchema = z.object({ path: localRepoPathSchema }).strict();
+export type InspectLocalRepo = z.input<typeof inspectLocalRepoSchema>;
+export const inspectLocalRepoResultSchema = z.object({ ok: z.boolean(), defaultBranch: z.string().nullable(), problem: z.string().nullable() });
+export type InspectLocalRepoResult = z.infer<typeof inspectLocalRepoResultSchema>;
+
 /** One git operation in a one-shot helper container (ADR 0020). The token goes to that process only. */
 /** What git accepts in an identity: a self-hosted GitLab's noreply address may end in an IP. */
 const gitName = z.string().min(1).max(200).regex(/^[^\n<>]+$/, "no newlines or angle brackets");
@@ -123,7 +156,7 @@ export const gitOpSchema = z
     repos: z
       .array(
         z.object({
-          url: z.string().url().regex(/^https?:\/\//, "must be an http(s) URL"),
+          url: repoUrl,
           dir: repoDir,
           base: branchName.optional(),
           branch: branchName.optional(),

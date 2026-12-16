@@ -40,7 +40,8 @@ export class RepoCredentials {
   async forBuild(repositoryId: string): Promise<UserAuth | null> {
     const [repo] = await this.db.select().from(schema.repositories).where(eq(schema.repositories.id, repositoryId));
     if (!repo) throw new Error(`no Repository ${repositoryId}`);
-    if (repo.host === "github") return null;
+    // Only GitLab builds act as a stored user; GitHub uses the App, a local repo needs nothing.
+    if (repo.host !== "gitlab") return null;
     if (repo.state === "needs_reconnecting") throw new RepositoryNeedsReconnectingError(repo.fullPath);
     const all = await this.secrets.revealAll("system", repositoryId);
     const stored = all.find((s) => s.name === NAME);

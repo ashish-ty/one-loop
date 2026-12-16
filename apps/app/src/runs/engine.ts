@@ -11,6 +11,7 @@ import { redact, redactDeep } from "../redact.js";
 import { workdirFor } from "../workspaces/builder.js";
 import { secretEnv } from "../workspaces/scripts.js";
 import { checkoutRunBranch, runNames, runOwner, runRepos, runStartSteps, ServicesUnhealthyError, startRunContainer, type StartedContainer } from "./container.js";
+import { nativeBudgetUsd } from "../proxy/cost-meter.js";
 import { appendRunEvent, type Tx } from "./events.js";
 import { IssueError, snapshotIssues } from "./issues.js";
 import { repairStep, SETUP_REPAIR, startSetupRepair } from "./repair.js";
@@ -283,12 +284,13 @@ export class RunEngine {
       return waiting;
     });
     if (notes.length) text = `${text}\n\n# Steering notes from the Run's Owner\n${notes.map((n) => n.text).join("\n\n")}`;
+    const model = side?.model ?? repeat?.model ?? step.model ?? def.model ?? settings.defaultModel;
     const turn: TurnSpec = {
       turnId,
       sessionKey: side?.sessionKey ?? (repeat ? `repeat:${repeat.until}` : `step:${step.id}:${pass.number}`),
       resumeSessionId,
       harness: (repeat?.harness ?? step.harness ?? def.harness ?? settings.defaultHarness) as string,
-      model: side?.model ?? repeat?.model ?? step.model ?? def.model ?? settings.defaultModel,
+      model,
       cwd: workdirFor(repos.map((r) => r.dir)),
       text,
       outputFields: step.output,
@@ -296,7 +298,8 @@ export class RunEngine {
       askMember: step.askMember ?? def.askMember,
       tools: side ? { ...step.tools, readOnly: true } : step.tools,
       webAccess: webAccessFor(step, run.inputs) && settings.webToolsEnabled,
-      maxBudgetUsd: def.stopRules.maxCostUsd,
+      // The Owner may have raised the budget at a Stop rule; Claude Code's own backstop follows it.
+      maxBudgetUsd: nativeBudgetUsd(model, ctx.run.allowances.costUsd ?? def.stopRules.maxCostUsd),
     };
     await this.deps.gateway.control(runOwner(run.id), { op: "prompt", turn: turn as Record<string, unknown> });
   }

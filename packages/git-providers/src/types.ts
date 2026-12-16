@@ -1,4 +1,4 @@
-export type GitHost = "github" | "gitlab";
+export type GitHost = "github" | "gitlab" | "local";
 
 export interface Identity {
   host: GitHost;

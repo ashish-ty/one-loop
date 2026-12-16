@@ -59,6 +59,11 @@ export async function updateBrief(deps: AppDeps, id: string, member: Member, pat
     .update(schema.briefs)
     .set({ requestText, inputs: { ...(patch.inputs ?? b.inputs), request: requestText }, decisions: patch.decisions ?? b.decisions, workspaceId: patch.workspaceId === undefined ? b.workspaceId : patch.workspaceId })
     .where(eq(schema.briefs.id, id));
+  // Choosing the Workspace on the Review card gives Grilling its repos, if the Conversation has none yet (spec: Raise wizard).
+  if (patch.workspaceId && b.conversationId) {
+    const [c] = await deps.db.select({ workspaceId: schema.conversations.workspaceId, status: schema.conversations.status }).from(schema.conversations).where(eq(schema.conversations.id, b.conversationId));
+    if (c && !c.workspaceId && c.status === "idle") await deps.grilling.setWorkspace(b.conversationId, member, patch.workspaceId);
+  }
 }
 
 /** Approve & raise: the Run pins the Brief's Loop version. Refused, with the reason, before any Run exists. */

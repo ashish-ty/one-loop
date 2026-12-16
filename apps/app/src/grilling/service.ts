@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, lt, schema, sql } from "@one-loop/db";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, schema, sql } from "@one-loop/db";
 import type { RunnerEvent, TurnEnded, TurnSpec } from "@one-loop/protocol";
 import { exportLoopYaml, loopDefinitionSchema, readLoopYaml, validateLoop, type LoopDefinition } from "@one-loop/domain";
 import type { AppDeps } from "../context.js";
@@ -7,15 +7,22 @@ import { getSettings } from "../instance/settings.js";
 import { QUEUES } from "../jobs.js";
 import { redact } from "../redact.js";
 import { GrillingCapacityError, grillingOwner, removeGrillingVolumes, startGrillingContainer, stopGrillingContainer } from "./container.js";
+import { audit } from "../audit.js";
+import { missingCredential } from "../harness/providers.js";
 import { briefsView } from "./briefs.js";
+import { capOf, sessionBudgetUsd } from "./budget.js";
+import { addMeteredCost, nativeBudgetUsd, totalCost } from "../proxy/cost-meter.js";
 import { checkWorkspaceDraft, draftRepos, failedBuildLog, sameRepos } from "./workspace-drafts.js";
 import { parseReply, REPLY_FIELDS, retryPrompt, type Reply } from "./replies.js";
 import { turnFailure } from "./turn-failure.js";
+
 
 type ConversationRow = typeof schema.conversations.$inferSelect;
 type Member = { id: string; role: string };
 
 export const IDLE_MS = 15 * 60_000;
+/** How Claude Code reports its native maxBudgetUsd tripping. */
+const NATIVE_BUDGET_ERROR = /maximum budget/i;
 const LIVE_RUN_STATES = ["queued", "starting", "running", "paused"] as ("queued" | "starting" | "running" | "paused")[];
 export const CONVERSATION_KINDS = ["raise", "loop_builder", "workspace_editor", "ticket"] as const;
 
@@ -47,6 +54,7 @@ export class GrillingService {
     this.deps.gateway.onEvent((owner, event) => {
       if (owner.kind === "grilling") void this.serial(owner.id, () => this.onEvent(owner.id, event));
     });
+    this.deps.costMeter.on("grilling", (id, usd) => this.serial(id, () => this.applyCosts(id, (costs) => addMeteredCost(costs, usd))));
   }
 
   async startWorkers(): Promise<void> {
@@ -63,6 +71,13 @@ export class GrillingService {
     const next = (this.chains.get(id) ?? Promise.resolve()).then(fn).catch((e: unknown) => console.error(`grilling ${id} failed`, e));
     this.chains.set(id, next);
     return next;
+  }
+
+  /** Like serial(), behind any work queued for this session, but a failure reaches the caller. */
+  private async exclusive(id: string, fn: () => Promise<void>): Promise<void> {
+    const done = (this.chains.get(id) ?? Promise.resolve()).then(fn);
+    this.chains.set(id, done.catch(() => undefined));
+    await done;
   }
 
   private async load(id: string): Promise<ConversationRow | null> {
@@ -256,6 +271,8 @@ export class GrillingService {
         await this.deps.db.update(schema.conversations).set({ status: "thinking", turnStartedAt: new Date() }).where(eq(schema.conversations.id, conv.id));
         conv = { ...conv, containerId: null };
       }
+      const missing = await missingCredential(this.deps, conv.harness, conv.model);
+      if (missing) throw new Error(missing);
       const fresh = !conv.containerId;
       if (fresh) await startGrillingContainer(this.deps, conv);
       const s = await getSettings(this.deps.db);
@@ -275,7 +292,7 @@ export class GrillingService {
         askMember: false,
         tools: { allow: [], deny: [], readOnly: true },
         webAccess: s.webToolsEnabled,
-        maxBudgetUsd: Math.max(0.01, capOf(s.grillingCostCapUsd, conv) - conv.costUsd),
+        maxBudgetUsd: nativeBudgetUsd(conv.model, sessionBudgetUsd(s.grillingCostCapUsd, conv)),
       };
       this.chunks.set(conv.id, "");
       await this.deps.gateway.control(grillingOwner(conv.id), { op: "prompt", turn: turn as Record<string, unknown> });
@@ -323,15 +340,21 @@ export class GrillingService {
       await this.deps.db.update(schema.conversations).set({ sessionId: p.sessionId }).where(eq(schema.conversations.id, id));
       return;
     }
-    if (event.kind === "usage_update" && p.update?.cost) return this.onCost(id, p.sessionId ?? "session", p.update.cost.amount);
+    if (event.kind === "usage_update" && p.update?.cost) {
+      // Each Harness session reports its own cumulative cost.
+      const key = p.sessionId ?? "session";
+      const amount = p.update.cost.amount;
+      return this.applyCosts(id, (costs) => ({ ...costs, [key]: Math.max(amount, costs[key] ?? 0) }));
+    }
     if (event.kind === "turn_ended") return this.onTurnEnded(id, event.payload as TurnEnded);
   }
 
-  private async onCost(id: string, sessionId: string, amount: number): Promise<void> {
+  /** Records a cost change and cancels the turn once it reaches the cap. */
+  private async applyCosts(id: string, change: (costs: Record<string, number>) => Record<string, number>): Promise<void> {
     const c = await this.load(id);
     if (!c) return;
-    const sessionCosts = { ...c.sessionCosts, [sessionId]: Math.max(amount, c.sessionCosts[sessionId] ?? 0) };
-    const costUsd = Object.values(sessionCosts).reduce((a, b) => a + b, 0);
+    const sessionCosts = change(c.sessionCosts);
+    const costUsd = totalCost(sessionCosts);
     await this.deps.db.update(schema.conversations).set({ sessionCosts, costUsd }).where(eq(schema.conversations.id, id));
     const s = await getSettings(this.deps.db);
     if (costUsd >= capOf(s.grillingCostCapUsd, c) && c.status === "thinking") {
@@ -363,9 +386,9 @@ export class GrillingService {
       if (brief) await this.upsertBrief(c, brief);
       // A Map proposal replaces Review in the wizard.
       if (reply.kind === "map_proposal" && reply.data && c.kind === "raise") await this.setStage(id, "proposed_map");
-    } else if (t.error) {
-      await this.note(id, "system", "error", redact(turnFailure(t.error, fallback), secrets));
     }
+    // The Harness's own budget backstop tripping is the cap, which the cap note below explains.
+    if (t.error && !(over && NATIVE_BUDGET_ERROR.test(t.error))) await this.note(id, "system", "error", redact(turnFailure(t.error, fallback), secrets));
     const cap = over ? (c.extensionUsed ? "ended" : "capped") : c.cap;
     await this.deps.db.update(schema.conversations).set({ status: "idle", turnStartedAt: null, turnMs, cap, lastActivityAt: now }).where(eq(schema.conversations.id, id));
     if (over) await this.note(id, "system", "cap", cap === "ended" ? "Grilling reached its cap a second time and has ended. The draft is kept." : "Grilling reached its cost or time cap. Keep going once, or carry on with the draft.");
@@ -422,8 +445,18 @@ export class GrillingService {
   async keepGoing(id: string, member: Member): Promise<void> {
     const c = await this.mine(id, member);
     if (c.cap !== "capped" || c.extensionUsed) throw new GrillingError(409, "no_extension", c.extensionUsed ? "Keep going is used: it's allowed once per session." : "Grilling isn't at its cap.");
-    await this.deps.db.update(schema.conversations).set({ cap: "none", extensionUsed: true }).where(eq(schema.conversations.id, id));
-    await this.note(id, "system", "text", "Keep going: the cap now allows as much again, once.");
+    // A live session keeps the native budget it started with; restarting it resumes the same session under the new cap.
+    await this.exclusive(id, async () => {
+      await stopGrillingContainer(this.deps, id);
+      await this.deps.db.update(schema.conversations).set({ cap: "none", extensionUsed: true }).where(eq(schema.conversations.id, id));
+      await this.note(id, "system", "text", "Keep going: the cap now allows as much again, once.");
+    });
+  }
+
+  /** The owner renames a Conversation; the title is only a label, so Grilling carries on as it was. */
+  async rename(id: string, member: Member, title: string): Promise<void> {
+    await this.mine(id, member);
+    await this.deps.db.update(schema.conversations).set({ title }).where(eq(schema.conversations.id, id));
   }
 
   /** Choosing a Workspace restarts the session with its repos and Run secrets. */
@@ -438,6 +471,8 @@ export class GrillingService {
     await this.serial(id, async () => {
       await stopGrillingContainer(this.deps, id);
       await this.deps.db.update(schema.conversations).set({ workspaceId, sessionId: null }).where(eq(schema.conversations.id, id));
+      // Pending Briefs without a Workspace take the one the Conversation chose; a Brief's own choice stays.
+      if (workspaceId) await this.deps.db.update(schema.briefs).set({ workspaceId }).where(and(eq(schema.briefs.conversationId, id), eq(schema.briefs.state, "pending"), isNull(schema.briefs.workspaceId)));
       await this.note(id, "system", "text", workspaceId ? "Workspace chosen: Grilling restarts with its repos and Run secrets." : "Workspace cleared: Grilling restarts.");
     });
   }
@@ -484,21 +519,41 @@ export class GrillingService {
         if (deletable && (i >= s.conversationsPerMember || c.lastActivityAt.getTime() < cutoff)) doomed.push(c.id);
       });
     }
-    for (const id of doomed) {
-      await this.deps.db.transaction(async (tx) => {
-        // Briefs live on their Runs; pending ones go with the Conversation.
-        await tx.delete(schema.briefs).where(and(eq(schema.briefs.conversationId, id), eq(schema.briefs.state, "pending")));
-        await tx.update(schema.briefs).set({ conversationId: null }).where(eq(schema.briefs.conversationId, id));
-        await tx.update(schema.runs).set({ conversationId: null }).where(eq(schema.runs.conversationId, id));
-        await tx.delete(schema.conversations).where(eq(schema.conversations.id, id));
-      });
-      await removeGrillingVolumes(this.deps, id);
-    }
+    for (const id of doomed) await this.purge(id);
     return doomed;
+  }
+
+  /** The owner deletes a Conversation, stopping Grilling first if it's mid-turn. A Map's or a live Run's stays. */
+  async remove(id: string, member: Member): Promise<void> {
+    const c = await this.mine(id, member);
+    if (c.mapId) throw new GrillingError(409, "charts_map", "This Conversation charts a Map; it stays while the Map does.");
+    const [live] = await this.deps.db
+      .select({ id: schema.runs.id })
+      .from(schema.runs)
+      .where(and(eq(schema.runs.conversationId, id), inArray(schema.runs.state, LIVE_RUN_STATES)));
+    if (live) throw new GrillingError(409, "run_live", "A Run raised from this Conversation is still going; cancel it or let it finish first.");
+    // Behind any work queued for this session, like serial(), but a failure reaches the caller.
+    const done = (this.chains.get(id) ?? Promise.resolve()).then(async () => {
+      if (c.status === "thinking") await this.deps.gateway.control(grillingOwner(id), { op: "cancel", reason: "the Conversation was deleted" }).catch(() => undefined);
+      await stopGrillingContainer(this.deps, id);
+      this.chunks.delete(id);
+      await this.purge(id);
+      await audit(this.deps.db, { actorId: member.id, action: "conversation.deleted", recordType: "conversation", recordId: id, details: { title: c.title } });
+    });
+    this.chains.set(id, done.catch(() => undefined));
+    await done;
+    this.chains.delete(id);
+  }
+
+  /** Briefs live on their Runs; pending ones go with the Conversation, as do its Grilling volumes. */
+  private async purge(id: string): Promise<void> {
+    await this.deps.db.transaction(async (tx) => {
+      await tx.delete(schema.briefs).where(and(eq(schema.briefs.conversationId, id), eq(schema.briefs.state, "pending")));
+      await tx.update(schema.briefs).set({ conversationId: null }).where(eq(schema.briefs.conversationId, id));
+      await tx.update(schema.runs).set({ conversationId: null }).where(eq(schema.runs.conversationId, id));
+      await tx.delete(schema.conversations).where(eq(schema.conversations.id, id));
+    });
+    await removeGrillingVolumes(this.deps, id);
   }
 }
 
-/** The cap in force: the Instance's, or twice it once Keep going is used. */
-function capOf(cap: number, c: Pick<ConversationRow, "extensionUsed">): number {
-  return c.extensionUsed ? cap * 2 : cap;
-}

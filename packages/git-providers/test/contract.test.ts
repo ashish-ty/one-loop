@@ -100,6 +100,19 @@ describe.each(["github", "gitlab"] as const)("%s provider contract", (hostName) 
     expect(repos.find((r) => r.fullPath === seed.repo)?.defaultBranch).toBe("main");
   });
 
+  if (hostName === "github") {
+    it("lists nothing to push to when the App was installed read-only", async () => {
+      const granted = fake.github.installationPermissions;
+      fake.github.installationPermissions = { contents: "read", metadata: "read" };
+      try {
+        expect(await provider.listRepos({ canPush: true, user })).toEqual([]);
+        expect((await provider.listRepos({ canPush: false, user })).every((r) => !r.canPush)).toBe(true);
+      } finally {
+        fake.github.installationPermissions = granted;
+      }
+    });
+  }
+
   it("mints a Run credential that clones and pushes, narrowed to the requested repos", async () => {
     const repos = await provider.listRepos({ canPush: false, user });
     const web = repos.find((r) => r.fullPath === seed.repo)!;

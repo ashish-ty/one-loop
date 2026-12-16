@@ -48,7 +48,7 @@ Every container the launcher creates (Run, Service, git helper, Snapshot build, 
 
 ## Run container internals
 
-- **Image:** the Workspace's Snapshot, built on `run-base` (the runner plus pinned Claude Code and opencode).
+- **Image:** the Workspace's Snapshot, built on `run-base` (the runner plus pinned Claude Code, opencode, and Pi with pi-acp).
 - **runner** (uid A): holds the bootstrap per-Run gateway token, pulls Workspace secrets over the gateway, hosts the generic ACP Adapter and the MCP server for `submit_output` and the Proposal tools, spawns the Harness over stdio, and scrubs secrets from every event before it leaves.
 - **Harness** and everything it spawns (uid B): can't read the gateway token. Its model base URL points at the model proxy, with a per-Run proxy token as its key.
 - **Volumes:** the checkout, the Harness session state, and Service data. They outlive the container and are kept 7 days after the Run ends.
@@ -60,7 +60,7 @@ All message schemas are shared zod types in `packages/protocol`.
 - **Runner ↔ gateway:** one WebSocket per Run container, JSON-RPC, dialled at host-gateway with the per-Run token. Events carry sequence numbers, so a runner reconnects and replays after an app restart. Control calls (prompt, cancel, interrupt, Steering note, resume) travel the same way. The gateway accepts its own release's protocol and the previous one (N-1, [ADR 0023](../adr/0023-upgrades-keep-runs-running.md)).
 - **App ↔ launcher:** HTTP on the unix socket, typed verbs only.
 - **Browser ↔ app:** REST (Fastify, OpenAPI generated from the zod schemas) for reads and actions, and **SSE** for live views, replayed from `run_events` by `Last-Event-ID`. Chat turns, Steering notes and Inbox answers are plain POSTs.
-- **Harness ↔ model proxy:** the provider's own HTTP API, forwarded verbatim (streaming and `anthropic-beta` headers included) with the real Harness credential added. Claude Code reaches it through `ANTHROPIC_BASE_URL`, opencode through `provider.<id>.options.baseURL`.
+- **Harness ↔ model proxy:** the provider's own HTTP API, forwarded verbatim (streaming and `anthropic-beta` headers included) with the real Harness credential added. Claude Code reaches it through `ANTHROPIC_BASE_URL`, opencode through `provider.<id>.options.baseURL`, Pi through `providers.<id>.baseUrl` in its `models.json`.
 - **Preview:** `https://<run>-<port>.<preview-domain>`, a different parent domain from the app's, with wildcard DNS and certificate. Login reaches it through a short-lived signed token handed off from the app ([ADR 0018](../adr/0018-previews-live-on-a-separate-domain.md)).
 
 ## Stack and repo layout
@@ -79,7 +79,7 @@ packages/
   db/           Drizzle schema and migrations
   protocol/     gateway, launcher and SSE schemas
   adapter-acp/  the generic ACP Adapter
-    profiles/claude-code, profiles/opencode, profiles/fake (test-only)
+    profiles/claude-code, profiles/opencode, profiles/pi (+ pi-gate), profiles/fake (test-only)
   git-providers/ the shared provider interface, GitHub, GitLab
   starter-loops/ the four Starter Loops as YAML
 deploy/

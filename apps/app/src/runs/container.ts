@@ -37,6 +37,12 @@ export async function runRepos(deps: AppDeps, workspaceId: string): Promise<RunR
   return rows;
 }
 
+/** A Workspace whose repos are all on this host has no git host to open a PR on (ADR 0032). */
+export async function localOnly(deps: AppDeps, workspaceId: string): Promise<boolean> {
+  const repos = await runRepos(deps, workspaceId);
+  return repos.length > 0 && repos.every((r) => r.repo.host === "local");
+}
+
 export const repoRef = (repo: RunRepo["repo"]): RepoRef => ({ host: repo.host, externalId: repo.externalId, fullPath: repo.fullPath, defaultBranch: repo.defaultBranch, canPush: true, cloneUrl: repo.cloneUrl });
 
 /** The Run's git credential for one Repository: GitHub App token narrowed to it, or the Owner's GitLab token. */

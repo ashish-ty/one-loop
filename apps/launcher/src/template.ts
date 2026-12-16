@@ -18,7 +18,13 @@ export interface TemplateContext {
  * The one hardened template every launcher container comes from. Callers choose
  * only the validated fields of StartContainer; everything here is fixed.
  */
-export function buildCreateOptions(spec: StartContainerParsed, ctx: TemplateContext): Docker.ContainerCreateOptions {
+/** A host directory bind-mounted at the same path; only the git helper gets these, for local repos (ADR 0032). */
+export interface HostBind {
+  path: string;
+  readOnly: boolean;
+}
+
+export function buildCreateOptions(spec: StartContainerParsed, ctx: TemplateContext, binds: HostBind[] = []): Docker.ContainerCreateOptions {
   const memory = spec.limits.memoryMb * 1024 * 1024;
   const portBindings = Object.fromEntries(spec.ports.map((p) => [`${p.container}/tcp`, [{ HostIp: "127.0.0.1", HostPort: String(p.host) }]]));
   const exposed = Object.fromEntries(spec.ports.map((p) => [`${p.container}/tcp`, {}]));
@@ -48,7 +54,10 @@ export function buildCreateOptions(spec: StartContainerParsed, ctx: TemplateCont
       MemorySwap: memory,
       PidsLimit: spec.limits.pids,
       Ulimits: [{ Name: "core", Soft: 0, Hard: 0 }],
-      Mounts: spec.volumes.map((v) => ({ Type: "volume" as const, Source: v.name, Target: v.mountPath, ReadOnly: v.readOnly })),
+      Mounts: [
+        ...spec.volumes.map((v) => ({ Type: "volume" as const, Source: v.name, Target: v.mountPath, ReadOnly: v.readOnly })),
+        ...binds.map((b) => ({ Type: "bind" as const, Source: b.path, Target: b.path, ReadOnly: b.readOnly })),
+      ],
       Tmpfs: spec.tmpfs.length ? Object.fromEntries(spec.tmpfs.map((t) => [t.mountPath, `rw,noexec,nosuid,size=${t.sizeMb}m,mode=1777`])) : undefined,
       PortBindings: spec.ports.length ? portBindings : undefined,
       NetworkMode: spec.network ?? "none",

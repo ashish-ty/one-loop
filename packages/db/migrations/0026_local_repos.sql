@@ -1,0 +1,1 @@
+ALTER TYPE "public"."git_host" ADD VALUE 'local';

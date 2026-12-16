@@ -1,3 +1,4 @@
+import type { GitHost } from "@one-loop/git-providers";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { ROLES } from "@one-loop/domain";
@@ -19,7 +20,7 @@ function inviteState(i: { acceptedAt: Date | null; revokedAt: Date | null }): "p
 export async function memberRoutes(app: FastifyInstance, deps: AppDeps): Promise<void> {
   const r = typed(app);
   const { db } = deps;
-  const hosts = Object.keys(deps.providers) as Array<"github" | "gitlab">;
+  const hosts = (Object.keys(deps.providers) as GitHost[]).filter((h): h is "github" | "gitlab" => h !== "local");
 
   async function activeAdmins(): Promise<number> {
     const [row] = await db.select({ n: count() }).from(schema.members).where(and(eq(schema.members.role, "admin"), isNull(schema.members.removedAt)));

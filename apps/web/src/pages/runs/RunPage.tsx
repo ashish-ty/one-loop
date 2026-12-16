@@ -28,8 +28,11 @@ interface StepDef {
 interface ChangeRequestCard {
   repo: string;
   host: string;
-  number: number;
-  url: string;
+  /** A local repo has no PR: its branch is ready instead (ADR 0032). */
+  number: number | null;
+  url: string | null;
+  branch?: string;
+  base?: string;
 }
 
 /** PRs/MRs one-loop opened for the Run: the only view of its changes in v1. */
@@ -166,14 +169,26 @@ export function RunPage({ id }: { id: string }) {
                 ))}
             </>
           )}
-          {changeRequests(page.data.proposals).map((cr) => (
-            <div key={cr.url} className="cr-card">
-              <div className="sect">{cr.host === "gitlab" ? "Merge request" : "Pull request"}</div>
-              <a href={cr.url} target="_blank" rel="noreferrer">
-                {cr.repo} #{cr.number} ↗
-              </a>
-            </div>
-          ))}
+          {changeRequests(page.data.proposals).map((cr) =>
+            cr.url ? (
+              <div key={cr.url} className="cr-card">
+                <div className="sect">{cr.host === "gitlab" ? "Merge request" : "Pull request"}</div>
+                <a href={cr.url} target="_blank" rel="noreferrer">
+                  {cr.repo} #{cr.number} ↗
+                </a>
+              </div>
+            ) : (
+              <div key={`${cr.repo}:${cr.branch}`} className="cr-card">
+                <div className="sect">Branch ready</div>
+                <div className="small">
+                  <span className="mono">{cr.branch}</span> in <span className="mono">{cr.repo}</span>
+                </div>
+                <div className="small muted mono">
+                  git -C {cr.repo} diff {cr.base}...{cr.branch}
+                </div>
+              </div>
+            ),
+          )}
           {page.data.proposals.some((p) => p.state === "failed") && (
             <p className="c-warn small">{page.data.proposals.filter((p) => p.state === "failed").map((p) => String(p.result?.error ?? "A Gated action failed.")).join(" ")}</p>
           )}

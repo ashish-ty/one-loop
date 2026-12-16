@@ -38,6 +38,8 @@ export class FakeGitHub {
   readonly privateKeyPem: string;
   private readonly publicKeyPem: string;
   readonly clientSecret = "gh-client-secret";
+  /** What the App was granted when installed; tests narrow it to model a read-only install. */
+  installationPermissions: Record<string, string> = { contents: "write", metadata: "read", pull_requests: "write", issues: "write" };
 
   constructor(
     private readonly base: string,
@@ -168,7 +170,12 @@ export class FakeGitHub {
 
     if (req.method === "GET" && p === "/github/api/app/installations") {
       if (!this.verifyJwt(bearer(req))) return json(res, 401, { message: "bad jwt" });
-      return json(res, 200, [{ id: 1, account: { login: "acme" } }]);
+      return json(res, 200, [{ id: 1, account: { login: "acme" }, permissions: this.installationPermissions }]);
+    }
+
+    if (req.method === "GET" && p === "/github/api/app/installations/1") {
+      if (!this.verifyJwt(bearer(req))) return json(res, 401, { message: "bad jwt" });
+      return json(res, 200, { id: 1, account: { login: "acme" }, permissions: this.installationPermissions });
     }
 
     if (req.method === "POST" && (m = match("/github/api/app/installations/*/access_tokens", p))) {
@@ -195,7 +202,7 @@ export class FakeGitHub {
       if (!t) return json(res, 401, { message: "Bad credentials" });
       const repositories = [...this.repos.entries()]
         .filter(([fp]) => !t.repos || t.repos.has(fp))
-        .map(([fp, r]) => ({ id: r.id, full_name: fp, default_branch: r.defaultBranch, permissions: { push: true, pull: true }, clone_url: `${this.cloneBase}/github/${fp}.git` }));
+        .map(([fp, r]) => ({ id: r.id, full_name: fp, default_branch: r.defaultBranch, permissions: { admin: false, maintain: false, push: false, triage: false, pull: false }, clone_url: `${this.cloneBase}/github/${fp}.git` }));
       return json(res, 200, { total_count: repositories.length, repositories });
     }
 

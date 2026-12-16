@@ -2,6 +2,7 @@ import { and, eq, inArray, schema } from "@one-loop/db";
 import type { AppDeps } from "../context.js";
 import { InboxError, type InboxRow } from "../inbox/service.js";
 import type { PassRow, RunCtx, RunEngine } from "./engine.js";
+import { localOnly } from "./container.js";
 import { appendRunEvent } from "./events.js";
 
 export interface ApproveLine {
@@ -14,12 +15,13 @@ export interface ApproveLine {
 }
 
 /** "If you approve, one-loop will…" for a Proposal. */
-export function describeProposal(action: string, args: Record<string, unknown>, declaration: Record<string, unknown>): string {
+export function describeProposal(action: string, args: Record<string, unknown>, declaration: Record<string, unknown>, localOnly = false): string {
   switch (action) {
     case "push":
       return `push the Run's branch${args.message ? ` with the commit message "${String(args.message)}"` : ""}`;
     case "open_change_request":
-      return `open a pull/merge request titled "${String(args.title ?? "")}"`;
+      // A Workspace of local repos has no git host to open one on (ADR 0032).
+      return localOnly ? "mark the Run's branch ready in your local repo, to review and merge with git" : `open a pull/merge request titled "${String(args.title ?? "")}"`;
     case "deploy":
       return `deploy the Run's work to ${String(declaration.environment ?? "the Environment")}`;
     case "post_reply":
@@ -54,7 +56,8 @@ export function registerApprovals(deps: AppDeps, engine: RunEngine): void {
     const needsApproval = step.proof.some((p) => "approval" in p);
     const lines: ApproveLine[] = [];
     if (needsApproval) lines.push({ id: "output", type: "output", summary: `Approve the output of ${step.title ?? step.id}`, detail: pass.output });
-    for (const p of pending.filter((x) => x.needsYes)) lines.push({ id: p.id, type: "proposal", proposalId: p.id, action: p.action, summary: `If you approve, one-loop will ${describeProposal(p.action, p.args, p.declaration)}.`, detail: p.args });
+    const local = await localOnly(deps, ctx.ws.id);
+    for (const p of pending.filter((x) => x.needsYes)) lines.push({ id: p.id, type: "proposal", proposalId: p.id, action: p.action, summary: `If you approve, one-loop will ${describeProposal(p.action, p.args, p.declaration, local)}.`, detail: p.args });
     // Proposals that don't ask are approved with the Proof.
     const auto = pending.filter((x) => !x.needsYes).map((x) => x.id);
     if (auto.length) await deps.db.update(schema.proposals).set({ state: "approved", decidedAt: new Date() }).where(inArray(schema.proposals.id, auto));

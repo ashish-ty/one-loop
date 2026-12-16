@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import type { Launch, Profile } from "./profiles.js";
-import { decide } from "./tools-rule.js";
+import { decide, type ToolCallInfo } from "./tools-rule.js";
 import type { Adapter, AdapterEvent, CapabilityMatrix, SessionOpts, TurnInput } from "./types.js";
 
 export type Spawner = (command: string, args: string[], opts: SpawnOptions & { env: Record<string, string> }) => ChildProcess;
@@ -79,15 +79,22 @@ export class AcpAdapter implements Adapter {
       },
       requestPermission: async (req) => {
         const s = this.sessions.get(req.sessionId);
-        const meta = (req.toolCall._meta ?? {}) as { claudeCode?: { toolName?: string } };
-        const call = { title: req.toolCall.title ?? "tool", kind: req.toolCall.kind, rawInput: req.toolCall.rawInput, name: meta.claudeCode?.toolName ?? null };
-        const d = s ? decide(s.opts.tools, call, { webAccess: s.opts.webAccess }) : { allow: false, reason: "unknown session" };
-        if (s) this.push(s, { type: "permission", title: call.title, described: call.title, decision: d.allow ? "allow" : "deny", reason: d.reason });
+        const call = this.permissionCall(req.toolCall);
+        const d = !s ? { allow: false, reason: "unknown session" } : !call ? { allow: false, reason: "not a tool call one-loop can decide" } : decide(s.opts.tools, call, { webAccess: s.opts.webAccess });
+        const title = call?.title ?? req.toolCall.title ?? "tool";
+        if (s) this.push(s, { type: "permission", title, described: title, decision: d.allow ? "allow" : "deny", reason: d.reason });
         const option = req.options.find((o) => (d.allow ? o.kind === "allow_once" || o.kind === "allow_always" : o.kind === "reject_once" || o.kind === "reject_always"));
         if (!option) return { outcome: { outcome: "cancelled" } };
         return { outcome: { outcome: "selected", optionId: option.optionId } };
       },
     };
+  }
+
+  /** The tool call a permission request is about: the profile's reading, else ACP's own fields. */
+  private permissionCall(toolCall: acp.RequestPermissionRequest["toolCall"]): ToolCallInfo | null {
+    if (this.profile.permissionCall) return this.profile.permissionCall(toolCall);
+    const meta = (toolCall._meta ?? {}) as { claudeCode?: { toolName?: string } };
+    return { title: toolCall.title ?? "tool", kind: toolCall.kind, rawInput: toolCall.rawInput, name: meta.claudeCode?.toolName ?? null };
   }
 
   private mcp(opts: SessionOpts): acp.McpServer[] {

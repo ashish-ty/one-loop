@@ -103,7 +103,7 @@ _Avoid_: Issue, task (a Task is one kind of Ticket)
 ### Execution
 
 **Harness**:
-An existing coding-agent program, such as Claude Code or opencode, that one-loop drives to do a step's work.
+An existing coding-agent program, such as Claude Code, opencode or Pi, that one-loop drives to do a step's work.
 _Avoid_: Agent (the harness is the program; an agent is the running worker), model, provider
 
 **Adapter**:
@@ -111,7 +111,7 @@ The piece of one-loop that lets it drive one specific Harness through a common c
 _Avoid_: Plugin, driver, connector
 
 **Repository**:
-A git-host repository an Admin has connected to the Instance, so Workspaces can use it. On GitLab it carries the connecting Admin's token, used only to build Snapshots.
+A git repository an Admin has connected to the Instance, so Workspaces can use it: on GitHub, on GitLab, or **local** (on the Instance's own host, connected by its path). On GitLab it carries the connecting Admin's token, used only to build Snapshots. A local one has no PRs or issues: a Run pushes its branch into it, and that branch is the hand-over ([ADR 0032](docs/adr/0032-local-repositories-are-mounted-into-the-git-helper.md)).
 _Avoid_: Repo connection, project (GitLab's word for it)
 
 **Workspace**:

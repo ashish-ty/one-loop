@@ -18,7 +18,7 @@ afterAll(async () => {
   await w?.stop();
 });
 
-type Brief = { id: string; state: string; requestText: string; loop: { id: string; name: string }; run: { id: string } | null };
+type Brief = { id: string; state: string; requestText: string; workspaceId: string | null; loop: { id: string; name: string }; run: { id: string } | null };
 type View = { conversation: { stage: string; status: string; cap: string; containerId: string | null }; messages: Array<{ role: string; kind: string; data: Record<string, unknown> | null }>; briefs: Brief[] };
 
 const script = (actions: unknown[]) => "```fake-agent\n" + JSON.stringify(actions) + "\n```";
@@ -154,6 +154,27 @@ describe("Raise wizard", () => {
     expect(drafts.map((c) => c.id)).toContain(id);
     const resumed = await say(id, [{ submit: { kind: "question", text: "Anything else?" } }]);
     expect((resumed as unknown as { conversation: { sessionId: string } }).conversation.sessionId).toBe((first as unknown as { conversation: { sessionId: string } }).conversation.sessionId);
+  });
+
+  it("choosing the Workspace in Questions gives Grilling its repos, and fills pending Briefs that had none", async () => {
+    const id = await create({ pinnedLoopId: noteLoop });
+    let v = await say(id, [briefUpdate("Write a note", "A note")]);
+    expect(v.briefs[0]).toMatchObject({ workspaceId: null });
+    const res = await w.h.app.inject({ method: "PATCH", url: `/api/conversations/${id}`, ...as(w.owner), payload: { workspaceId: w.wsId } });
+    expect(res.statusCode, res.body).toBe(204);
+    v = await say(id, [{ run: "test -f /workspace/app/README.md && echo HAS_REPO" }, { submit: { kind: "question", text: "Seen it" } }]);
+    expect(v.briefs[0]).toMatchObject({ workspaceId: w.wsId });
+    const [c] = await w.h.deps.launcher.list({ kind: "grilling", id });
+    expect((await w.h.deps.launcher.exec({ id: c!.id, cmd: ["test", "-f", "/workspace/app/README.md"] })).exitCode).toBe(0);
+  });
+
+  it("choosing a Workspace on a Brief card gives the Conversation that Workspace when it had none", async () => {
+    const id = await create({ pinnedLoopId: noteLoop });
+    const v = await say(id, [briefUpdate("Write a note", "A note")]);
+    const res = await w.h.app.inject({ method: "PATCH", url: `/api/briefs/${v.briefs[0]!.id}`, ...as(w.owner), payload: { workspaceId: w.wsId } });
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    const after = (await w.h.pool.query("select workspace_id from conversations where id = $1", [id])).rows[0];
+    expect(after.workspace_id).toBe(w.wsId);
   });
 
   it("leaves finished Conversations out of Drafts", async () => {

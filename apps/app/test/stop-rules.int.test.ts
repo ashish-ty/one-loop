@@ -86,6 +86,22 @@ describe("Stop rules", () => {
     expect(done.meters).toMatchObject({ budgetUsd: 5 });
   });
 
+  it("a cost the model proxy metered outranks the Harness's estimate and trips the cost rule", async () => {
+    const loopId = await w.createLoop("Metered", {
+      stopRules: { maxCostUsd: 0.5 },
+      steps: [{ id: "spend", prompt: fakeScript([{ usage: { costUsd: 0.1 } }, { hang: true }]), proof: [{ command: "true" }] }],
+    });
+    const runId = await w.raise(loopId, "Spend for real");
+    await w.waitFor(runId, ["running"]);
+    for (let i = 0; i < 80 && Number((await w.h.pool.query("select cost_usd from runs where id = $1", [runId])).rows[0].cost_usd) < 0.1; i++) await new Promise((r) => setTimeout(r, 250));
+    await w.h.deps.costMeter.record({ kind: "run", id: runId }, 0.3);
+    expect(Number((await w.h.pool.query("select cost_usd from runs where id = $1", [runId])).rows[0].cost_usd)).toBeCloseTo(0.3);
+    await w.h.deps.costMeter.record({ kind: "run", id: runId }, 0.3);
+    const paused = await w.waitFor(runId, ["paused", "failed"]);
+    expect(paused.openItem).toMatchObject({ kind: "raise_budget", payload: { budgetUsd: 0.5 } });
+    expect(paused.run.costUsd).toBeCloseTo(0.6);
+  });
+
   it("running time pauses with a Stop rule hit, and paused time never counts", async () => {
     const loopId = await w.createLoop("Slow", { stopRules: { maxRunningTime: "30m" }, steps: [{ id: "wait", prompt: fakeScript([{ hang: true }]), proof: [{ command: "true" }] }] });
     const runId = await w.raise(loopId, "Wait a while");

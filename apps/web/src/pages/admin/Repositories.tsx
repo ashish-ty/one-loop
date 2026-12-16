@@ -4,7 +4,7 @@ import { api, ApiError } from "../../api.js";
 
 interface Connected {
   id: string;
-  host: "github" | "gitlab";
+  host: "github" | "gitlab" | "local";
   fullPath: string;
   defaultBranch: string;
   state: "ok" | "needs_reconnecting";
@@ -19,7 +19,39 @@ interface Available {
   connected: boolean;
 }
 
-const HOST = { github: "GitHub", gitlab: "GitLab" } as const;
+const HOST = { github: "GitHub", gitlab: "GitLab", local: "Local" } as const;
+
+/** A repo on the machine one-loop runs on, by its absolute path. Runs push branches into it; there are no PRs. */
+function LocalConnectPanel({ onConnected }: { onConnected: () => void }) {
+  const [path, setPath] = useState("");
+  const connect = useMutation({
+    mutationFn: (p: string) => api("/api/admin/repositories/local", { method: "POST", body: { path: p } }),
+    onSuccess: () => {
+      setPath("");
+      onConnected();
+    },
+  });
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (path.trim()) connect.mutate(path.trim());
+      }}
+    >
+      <p className="small muted">
+        The absolute path of a git repository on this machine, e.g. /Users/you/repos/app. Runs work on their own clone and push a <span className="mono">one-loop/…</span> branch back into
+        it, for you to review and merge with git; your checkout is never touched. On Docker Desktop the path must be under a shared folder (Settings → Resources → File sharing).
+      </p>
+      {connect.error && <p className="c-warn">{connect.error.message}</p>}
+      <div className="row">
+        <input aria-label="Local repository path" className="mono grow" placeholder="/Users/you/repos/app" value={path} onChange={(e) => setPath(e.target.value)} />
+        <button className="primary" type="submit" disabled={!path.trim() || connect.isPending}>
+          {connect.isPending ? "Checking…" : "Connect"}
+        </button>
+      </div>
+    </form>
+  );
+}
 
 function ConnectPanel({ host }: { host: "github" | "gitlab" }) {
   const qc = useQueryClient();
@@ -72,7 +104,7 @@ export function Repositories() {
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ["admin", "repositories"], queryFn: () => api<{ repositories: Connected[] }>("/api/admin/repositories") });
   const hosts = useQuery({ queryKey: ["auth-hosts"], queryFn: () => api<{ hosts: Array<"github" | "gitlab"> }>("/auth/hosts") });
-  const [connecting, setConnecting] = useState<"github" | "gitlab" | null>(null);
+  const [connecting, setConnecting] = useState<"github" | "gitlab" | "local" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ["admin", "repositories"] });
   const reconnect = useMutation({ mutationFn: (id: string) => api(`/api/admin/repositories/${id}/reconnect`, { method: "POST" }), onSuccess: refresh, onError: (e: Error) => setError(e.message) });
@@ -95,11 +127,14 @@ export function Repositories() {
               Connect from {HOST[h]}
             </button>
           ))}
+          <button className={connecting === "local" ? "on" : ""} onClick={() => setConnecting(connecting === "local" ? null : "local")}>
+            Connect local repository
+          </button>
         </div>
       </div>
       {connecting && (
         <div className="tile">
-          <ConnectPanel host={connecting} />
+          {connecting === "local" ? <LocalConnectPanel onConnected={refresh} /> : <ConnectPanel host={connecting} />}
         </div>
       )}
       <table>

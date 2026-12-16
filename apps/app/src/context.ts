@@ -8,6 +8,7 @@ import type { DomainEvents } from "./events.js";
 import type { Gateway } from "./gateway/gateway.js";
 import type { InboxService } from "./inbox/service.js";
 import type { Jobs } from "./jobs.js";
+import type { CostMeter } from "./proxy/cost-meter.js";
 import type { ProxyMetrics } from "./proxy/proxy.js";
 import type { RunEngine } from "./runs/engine.js";
 import type { RunEventHub } from "./runs/live.js";
@@ -48,6 +49,8 @@ export interface AppDeps {
   runSecrets: RunSecrets;
   gateway: Gateway;
   proxyMetrics: ProxyMetrics;
+  /** What the model proxy measured each response to cost, handed to whoever owns the token. */
+  costMeter: CostMeter;
   queue: RunQueue;
   engine: RunEngine;
   runEvents: RunEventHub;

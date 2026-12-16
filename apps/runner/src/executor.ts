@@ -3,6 +3,9 @@ import type { GatedAction } from "@one-loop/domain";
 import { turnSpecSchema, type TurnEnded, type TurnSpec, type TurnSpecParsed } from "@one-loop/protocol";
 import { agentEnv } from "./agent-process.js";
 
+/** Harnesses that read one-loop's MCP server from their own config and re-list its tools only when told. */
+const TOOLS_FROM_CONFIG = new Set(["opencode", "pi"]);
+
 export type Emit = (kind: string, payload: unknown) => void;
 
 export interface ExecutorOptions {
@@ -109,8 +112,8 @@ export class TurnExecutor {
       }
 
       this.tools.beginTurn({ outputFields: spec.outputFields, gated: spec.gated as GatedAction[], askMember: spec.askMember });
-      // Harnesses that take one-loop's tools from config (opencode) cache the list; wait until they've re-read it.
-      if (spec.harness === "opencode") await this.tools.waitUntilListed(5000);
+      // Harnesses that take one-loop's tools from config (opencode, Pi) cache the list; wait until they've re-read it.
+      if (TOOLS_FROM_CONFIG.has(spec.harness)) await this.tools.waitUntilListed(5000);
       let end = await this.stream(adapter, sessionId, spec.text, spec.turnId, result);
       const needsOutput = Object.keys(spec.outputFields).length > 0;
       if (needsOutput && end === "end_turn" && !this.tools.result.output && !this.tools.result.question) {

@@ -7,8 +7,11 @@ export { OneLoopTools, type ProposalCall, type TurnRecord, type TurnTools } from
 import { registerProfile } from "./profiles.js";
 import { claudeCodeProfile } from "./profiles/claude-code.js";
 import { opencodeProfile } from "./profiles/opencode.js";
+import { piProfile } from "./profiles/pi.js";
 
 registerProfile(claudeCodeProfile);
 registerProfile(opencodeProfile);
-export { claudeCodeProfile, opencodeProfile };
+registerProfile(piProfile);
+export { claudeCodeProfile, opencodeProfile, piProfile };
 export { opencodeConfig, opencodeModel } from "./profiles/opencode.js";
+export { piConfig, piPermissionCall, PI_GATE, PI_WRAPPER } from "./profiles/pi.js";

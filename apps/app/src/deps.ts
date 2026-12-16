@@ -29,6 +29,7 @@ import { registerJudges } from "./runs/judges.js";
 import { registerSetupRepair } from "./runs/repair.js";
 import { RunSecrets } from "./runs/secrets.js";
 import { TokenStore } from "./tokens.js";
+import { CostMeter } from "./proxy/cost-meter.js";
 import { ProxyMetrics } from "./proxy/proxy.js";
 import { registerApprovals } from "./runs/approvals.js";
 import { RunEngine } from "./runs/engine.js";
@@ -66,6 +67,7 @@ export function createDeps(config: InstallConfig, pool: pg.Pool, cipher: Cipher,
     runEvents: new RunEventHub(pool),
     inbox: new InboxService(db),
     proxyMetrics: new ProxyMetrics(),
+    costMeter: new CostMeter(),
   } as AppDeps;
   deps.snapshots = new SnapshotBuilder(deps);
   deps.queue = new RunQueue(deps);

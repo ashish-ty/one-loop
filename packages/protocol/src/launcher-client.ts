@@ -1,5 +1,5 @@
 import { request } from "node:http";
-import type { Commit, ComposeResult, ComposeUp, ContainerState, DiskReport, Exec, ExecResult, GitOp, GitOpResult, Owner, Preflight, RemovedContainer, RunOnce, RunOnceResult, StartContainer } from "./launcher.js";
+import type { Commit, ComposeResult, ComposeUp, ContainerState, DiskReport, Exec, ExecResult, GitOp, GitOpResult, InspectLocalRepo, InspectLocalRepoResult, Owner, Preflight, RemovedContainer, RunOnce, RunOnceResult, StartContainer } from "./launcher.js";
 
 export class LauncherError extends Error {
   constructor(
@@ -109,6 +109,9 @@ export class LauncherClient {
   }
   git(op: GitOp) {
     return this.call<GitOpResult>("POST", "/v1/git", op);
+  }
+  inspectLocalRepo(req: InspectLocalRepo) {
+    return this.call<InspectLocalRepoResult>("POST", "/v1/git/inspect-local", req);
   }
   disk(volumes = false) {
     return this.call<DiskReport>("POST", "/v1/disk", { volumes });

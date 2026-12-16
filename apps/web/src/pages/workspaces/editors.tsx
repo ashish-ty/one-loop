@@ -50,7 +50,7 @@ export function PortsEditor({ ports, onChange }: { ports: WorkspaceDraft["ports"
 export interface ConnectedRepo {
   id: string;
   fullPath: string;
-  host: "github" | "gitlab";
+  host: "github" | "gitlab" | "local";
   state: string;
 }
 

@@ -43,6 +43,14 @@ describe("model proxy", () => {
     expect(JSON.stringify(seen.headers)).not.toContain(token);
   });
 
+  it("also sends the key as a bearer to an Anthropic-compatible gateway, as OpenRouter requires", async () => {
+    const token = await h.deps.tokens.issue(owner("r1b"), "proxy", { providers: ["anthropic"] });
+    expect((await anthropicCall(token)).status).toBe(200);
+    const seen = model.requests.at(-1)!;
+    expect(seen.headers.authorization).toBe(`Bearer ${REAL_KEY}`);
+    expect(seen.headers["x-api-key"]).toBe(REAL_KEY);
+  });
+
   it("streams through unbuffered", async () => {
     const token = await h.deps.tokens.issue(owner("r2"), "proxy", { providers: ["anthropic"] });
     model.script([{ content: [{ type: "text", text: "one two three four five six" }], chunkDelayMs: 150 }]);
@@ -85,13 +93,36 @@ describe("model proxy", () => {
     expect(await unknown.text()).toMatch(/unknown token/);
   });
 
-  it("explains a missing credential and counts it for the status page", async () => {
+  it("explains a missing credential, without inviting retries, and counts it for the status page", async () => {
     const before = h.deps.proxyMetrics.errors;
     const token = await h.deps.tokens.issue(owner("r5"), "proxy", { providers: ["openrouter"] });
     const res = await fetch(`${base}/openrouter/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: "{}" });
-    expect(res.status).toBe(503);
+    // Harnesses retry 5xx with backoff, which would leave a turn spinning on a setting only an Admin can fix.
+    expect(res.status).toBe(403);
     expect(await res.text()).toMatch(/Admin → Harnesses and models/);
     expect(h.deps.proxyMetrics.errors).toBe(before + 1);
+  });
+
+  it("meters the provider's own charge onto the token's Conversation, streamed or not", async () => {
+    const admin = await h.login("github", "first-admin");
+    const created = await h.app.inject({ method: "POST", url: "/api/conversations", ...as(admin), payload: {} });
+    expect(created.statusCode, created.body).toBe(201);
+    const id = created.json().conversation.id as string;
+    // Claude Code's own (inflated) estimate for a non-Claude model, already recorded for its session.
+    await h.pool.query(`update conversations set session_costs = '{"s1": 2.6}', cost_usd = 2.6 where id = $1`, [id]);
+    const token = await h.deps.tokens.issue({ kind: "grilling", id }, "proxy", { providers: ["anthropic", "openai"] });
+    model.script([{ content: [{ type: "text", text: "one" }], costUsd: 0.1 }, { content: [{ type: "text", text: "two" }], costUsd: 0.05 }, { content: [{ type: "text", text: "three" }], costUsd: 0.02 }]);
+    await (await anthropicCall(token)).text();
+    await (await anthropicCall(token, { stream: true })).text();
+    await (await fetch(`${base}/openai/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ model: "m", stream: true, stream_options: { include_usage: true }, messages: [{ role: "user", content: "hi" }] }) })).text();
+    let row = { cost_usd: 2.6, session_costs: {} as Record<string, number> };
+    for (let i = 0; i < 40 && Math.abs(row.cost_usd - 0.17) > 1e-9; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      row = (await h.pool.query("select cost_usd, session_costs from conversations where id = $1", [id])).rows[0];
+    }
+    // The metered charge is the cost of record; the Harness's estimate is kept but no longer counted.
+    expect(row.cost_usd).toBeCloseTo(0.17);
+    expect(row.session_costs).toMatchObject({ s1: 2.6, proxy: expect.closeTo(0.17) });
   });
 
   it("rate-limits per token", async () => {

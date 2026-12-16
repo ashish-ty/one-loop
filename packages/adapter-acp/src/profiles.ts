@@ -1,5 +1,15 @@
 import { existsSync } from "node:fs";
+import type { ToolCallInfo } from "./tools-rule.js";
 import type { CapabilityMatrix, SessionOpts } from "./types.js";
+
+/** The tool call an ACP permission request carries, as the Adapter reads it. */
+export interface PermissionToolCall {
+  toolCallId: string;
+  title?: string | null;
+  kind?: string | null;
+  rawInput?: unknown;
+  _meta?: Record<string, unknown> | null;
+}
 
 export interface LaunchContext {
   /** The model proxy's base URL and this container's proxy token. The real key never enters the container. */
@@ -30,6 +40,11 @@ export interface Profile {
   sessionMeta(opts: SessionOpts): Record<string, unknown> | undefined;
   /** False when the Harness gets one-loop's MCP server from its own config instead of ACP's session/new. */
   mcpOverAcp?: boolean;
+  /**
+   * Reads a permission request as the tool call the rule decides on, for Harnesses whose
+   * requests don't carry it directly (Pi's come from a dialog). Null refuses the request.
+   */
+  permissionCall?(toolCall: PermissionToolCall): ToolCallInfo | null;
 }
 
 export const FAKE_AGENT_BIN = process.env.ONE_LOOP_FAKE_AGENT_BIN ?? "/opt/one-loop/fake-agent/dist/main.js";

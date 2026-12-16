@@ -6,9 +6,25 @@
 # with a clean one before git runs, and hooks, fsmonitor and ssh commands are disabled.
 set -euo pipefail
 
-op="${1:?usage: git-helper <clone|checkout|push>}"
+op="${1:?usage: git-helper <clone|checkout|push|head|inspect>}"
 spec="${GIT_HELPER_SPEC:?}"
 root=/workspace
+
+# A local repo the launcher mounted read-only at its own path (ADR 0032): is it a repo, and which
+# branch is its default? Prints "OK <branch>" or "PROBLEM <why>" last; needs no credential.
+if [ "$op" = inspect ]; then
+  path=$(jq -r '.path' <<<"$spec")
+  export HOME=/tmp/git-helper-home GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+  mkdir -p "$HOME"
+  gi() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c safe.directory="$path" -C "$path" "$@"; }
+  if [ ! -d "$path" ]; then echo "PROBLEM $path doesn't exist on the host."; exit 1; fi
+  if ! gi rev-parse --git-dir >/dev/null 2>&1; then echo "PROBLEM $path is not a git repository."; exit 1; fi
+  for b in "$(gi symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')" main master "$(gi symbolic-ref --quiet --short HEAD 2>/dev/null)"; do
+    if [ -n "$b" ] && gi show-ref --verify --quiet "refs/heads/$b"; then echo "OK $b"; exit 0; fi
+  done
+  echo "PROBLEM $path has no branches yet; commit something first."
+  exit 1
+fi
 
 read -r git_user git_token <<<"${GIT_HELPER_CREDENTIAL:-}" || true
 unset GIT_HELPER_CREDENTIAL
@@ -26,7 +42,8 @@ SAFE=(-c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.sshCommand=/bi
       -c protocol.allow=never -c protocol.https.allow=always -c protocol.http.allow=always -c protocol.file.allow=never
       -c core.askPass=/bin/false -c submodule.recurse=false -c advice.detachedHead=false)
 
-g() { git "${SAFE[@]}" "$@"; }
+g() { git "${SAFE[@]}" "${LOCAL[@]}" "$@"; }
+LOCAL=()
 
 clean_config() {
   local dir="$1" url="$2"
@@ -47,6 +64,8 @@ count=$(jq '.repos | length' <<<"$spec")
 for ((i = 0; i < count; i++)); do
   r() { jq -r ".repos[$i].$1 // empty" <<<"$spec"; }
   url=$(r url); dir="$root/$(r dir)"; branch=$(r branch); base=$(r base)
+  # Only a repo the launcher mounted may be reached over file://, and git may trust its owner (ADR 0032).
+  if [[ "$url" == file://* ]]; then LOCAL=(-c protocol.file.allow=always -c "safe.directory=${url#file://}"); else LOCAL=(); fi
   case "$op" in
     clone)
       rm -rf "$dir"

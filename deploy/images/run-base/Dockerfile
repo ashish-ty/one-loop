@@ -20,13 +20,19 @@ RUN apt-get update \
 # Pinned Harnesses, reached only through the generic ACP Adapter. A bump is its own PR (spec: Testing).
 ARG CLAUDE_AGENT_ACP_VERSION=0.90.0
 ARG OPENCODE_VERSION=1.19.0
+# Pi speaks no ACP itself: pi-acp bridges it, starting `pi --mode rpc` through one-loop's wrapper (ADR 0035).
+ARG PI_VERSION=1.5.2
+ARG PI_ACP_VERSION=0.0.36
 RUN npm install -g --no-fund --no-audit @agentclientprotocol/claude-agent-acp@${CLAUDE_AGENT_ACP_VERSION} opencode-ai@${OPENCODE_VERSION} \
+    @earendil-works/pi-coding-agent@${PI_VERSION} pi-acp@${PI_ACP_VERSION} \
  && npm cache clean --force
 # Claude Code runs under managed settings: repo hooks, permission rules and plugins can't load, and the
 # only MCP server allowed is one-loop's own (ADR 0021).
 COPY deploy/images/run-base/claude-code/managed-settings.json /etc/claude-code/
 COPY --from=build /out /opt/one-loop/runner
 COPY deploy/images/run-base/git-helper.sh deploy/images/run-base/runner-entry.sh /opt/one-loop/
+# Root-owned, so the agent can't change how Pi is started or configured (ADR 0035).
+COPY --chmod=755 deploy/images/run-base/pi/pi-one-loop /opt/one-loop/pi/
 # uid 1000 (node) is the agent and owns /workspace; uid 1001 (runner) holds the gateway token.
 USER node
 WORKDIR /workspace

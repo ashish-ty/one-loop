@@ -11,6 +11,8 @@ export interface Reply {
   outputTokens?: number;
   /** Only answer requests that offer tools (skips a Harness's side calls, such as titles). */
   withTools?: boolean;
+  /** Report this charge in USD as usage.cost, the way OpenRouter does. */
+  costUsd?: number;
   /** Fail with this HTTP status instead of answering. */
   status?: number;
 }
@@ -36,6 +38,9 @@ function lastUserText(body: Record<string, unknown>): string {
   if (typeof last.content === "string") return last.content;
   return (last.content as Array<{ type: string; text?: string; content?: unknown }>).map((c) => c.text ?? (typeof c.content === "string" ? c.content : JSON.stringify(c.content ?? ""))).join("\n");
 }
+
+/** The usage.cost field, only when the reply was scripted with a charge. */
+const charge = (reply: Reply) => (reply.costUsd === undefined ? {} : { cost: reply.costUsd });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -64,7 +69,7 @@ export async function startFakeModel(opts: { port?: number; host?: string; publi
   }
 
   async function anthropic(body: Record<string, unknown>, res: ServerResponse, reply: Reply): Promise<void> {
-    const usage = { input_tokens: reply.inputTokens ?? 10, output_tokens: reply.outputTokens ?? 5 };
+    const usage = { input_tokens: reply.inputTokens ?? 10, output_tokens: reply.outputTokens ?? 5, ...charge(reply) };
     const stopReason = reply.content.some((c) => c.type === "tool_use") ? "tool_use" : "end_turn";
     const blocks = reply.content.map((c, i) => (c.type === "text" ? { type: "text", text: c.text } : { type: "tool_use", id: `toolu_fake_${Date.now()}_${i}`, name: c.name, input: c.input }));
     if (!body.stream) {
@@ -88,7 +93,7 @@ export async function startFakeModel(opts: { port?: number; host?: string; publi
       }
       await send("content_block_stop", { type: "content_block_stop", index });
     }
-    await send("message_delta", { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: usage.output_tokens } });
+    await send("message_delta", { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: usage.output_tokens, ...charge(reply) } });
     await send("message_stop", { type: "message_stop" });
     res.end();
   }
@@ -96,7 +101,7 @@ export async function startFakeModel(opts: { port?: number; host?: string; publi
   async function openai(body: Record<string, unknown>, res: ServerResponse, reply: Reply): Promise<void> {
     const toolCalls = reply.content.filter((c) => c.type === "tool_use").map((c, i) => ({ index: i, id: `call_fake_${i}`, type: "function", function: { name: (c as { name: string }).name, arguments: JSON.stringify((c as { input: unknown }).input) } }));
     const text = reply.content.filter((c) => c.type === "text").map((c) => (c as { text: string }).text).join("");
-    const usage = { prompt_tokens: reply.inputTokens ?? 10, completion_tokens: reply.outputTokens ?? 5, total_tokens: (reply.inputTokens ?? 10) + (reply.outputTokens ?? 5) };
+    const usage = { prompt_tokens: reply.inputTokens ?? 10, completion_tokens: reply.outputTokens ?? 5, total_tokens: (reply.inputTokens ?? 10) + (reply.outputTokens ?? 5), ...charge(reply) };
     const finish = toolCalls.length ? "tool_calls" : "stop";
     if (!body.stream) {
       res.writeHead(200, { "content-type": "application/json" });

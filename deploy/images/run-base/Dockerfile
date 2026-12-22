@@ -18,7 +18,7 @@ RUN apt-get update \
  && chown node:node /workspace /home/agent \
  && chown runner:runner /opt/one-loop/runner-home /var/lib/one-loop-runner
 # Pinned Harnesses, reached only through the generic ACP Adapter. A bump is its own PR (spec: Testing).
-ARG CLAUDE_AGENT_ACP_VERSION=0.90.0
+ARG CLAUDE_AGENT_ACP_VERSION=0.119.2
 ARG OPENCODE_VERSION=1.19.0
 # Pi speaks no ACP itself: pi-acp bridges it, starting `pi --mode rpc` through one-loop's wrapper (ADR 0035).
 ARG PI_VERSION=1.5.2
